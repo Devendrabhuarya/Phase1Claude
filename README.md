@@ -136,6 +136,37 @@ proposed method. `python experiments/stage7_baselines.py --attack sign_flip`.
   audit trail, Merkle proof, tamper test (edit only → block fails; edit + re-hash →
   next block's `prev_hash` fails).
 
+## Experiment grid, tables and plots (Stage 10)
+
+* `experiments/grid.py` — the 7.3 grid as `RunSpec`s (method, attack, fraction, placement,
+  α, seed) in the README priority order: **main** (6 baselines + proposed V5, α = 0.5,
+  spread) → **concentrated** → **ablation** (V1–V5) → **alpha01** (α = 0.1); plus a
+  **smoke** grid. Fraction 0 is one clean run per method (attack `none`), shared by all
+  blocks; duplicate runs are removed by `run_id`. Runs are ordered seed by seed.
+  Full grid: 1854 runs (main 525, concentrated 504, ablation V1–V4 300, α = 0.1 525).
+* `experiments/runner.py` — runs each spec and writes
+  `<results_dir>/grid/runs/<run_id>/{config.yaml, rounds.csv, summary.json}`;
+  `summary.json` is written last, and a run that has it is **skipped** (resumable).
+  The sampled data and the test/root sets are built once with the base seed; the run seed
+  (base + k) changes the partition, the malicious clients, model init and training. The
+  proposed method runs with the ledger (verified after the run).
+* `src/metrics/summary.py` — per-run 7.4 metrics: accuracy, macro-F1, MCC, per-class
+  recall, attack success rate (mean of the last `experiment.final_window` = 5 rounds, and
+  `*_last`), screening TPR/FPR, cohort ARI, ABAC block rate, rounds until attacker
+  quarantine, false-quarantine rate, empty rounds, server time, ledger append/verify time.
+* `src/metrics/report.py`, `src/metrics/plots.py` — mean ± 95 % CI over seeds (Student t),
+  attack impact (drop vs. the attack-free run, paired by seed), clean premium (vs. FedAvg at
+  0 %), "mean ± ci" tables (methods × attack/fraction), defence statistics of the
+  proposed variants, and plots (metric vs. malicious fraction per attack, per-round
+  accuracy curves, server time per round) in `<results_dir>/grid/report/`.
+
+```bash
+python experiments/stage10_grid.py --grid smoke --synthetic     # end-to-end check (~1 min)
+python experiments/stage10_grid.py --list --grid all            # print the grid
+python experiments/stage10_grid.py --grid main --max-runs 150   # a slice; re-run to continue
+python experiments/stage10_grid.py --report-only                # tables + plots only
+```
+
 ## Running on Google Colab
 
 1. Put the data on Drive: `MyDrive/CICIoT2023/Merged01.csv … Merged63.csv`
@@ -171,3 +202,4 @@ python -m pytest
 | 9 | 2026-11-18 | *(branch `stage-9-ledger`)* Merkle tree + proofs, `HashChainLedger` (`append`/`verify`/`query`, JSONL save/load), round-record builder, ledger hook in the server loop, `experiments/stage9_ledger.py` | 143 passed (27 new). Tamper test: editing any field of a past block → `verify()` fails at that block; editing + re-hashing → fails at the next block (`prev_hash`). Synthetic V5 run: ~1 ms append per block, <1 ms verify for 6 blocks | Blocks also store the per-client `update_hashes` (leaves of the Merkle root) so a client's update can be audited and the root re-checked. Reputation rule left as in the README (false-quarantine question still open). |
 | 9a | 2026-11-19 | *(branch `stage-9-ledger`)* Accuracy fixes after the first real-data V5 run (10 rounds, sign flip 20 %: acc 0.567 / F1 0.516, oscillating). (1) **`training.lr` 0.01 → 0.05** for all methods [deviation from README 6.1]; the shortcut check keeps 0.01 (`shortcut_check.lr`). (2) Optional `reputation.score_mode: relative` (sᵢ = min(1, TSᵢ / median TS of selected), ×0.5 if Multi-Krum dropped it, 0 if cohort dropped); default stays `raw`. (3) Stage 1 drops rows with an empty label (Merged42.csv) with a warning instead of crashing. | 146 passed. Synthetic, V5, sign flip 20 %, 40 rounds — lr 0.01: acc 0.875 / F1 0.739 (round 10: 0.647); **lr 0.05: acc 0.913 / F1 0.858 (round 10: 0.865)**; lr 0.1: worse. Clean FedAvg at lr 0.05: 0.955 / 0.927; FedAvg + sign flip: 0.873 / 0.709. raw vs relative F1 at lr 0.05: sign flip 0.858 / 0.874, label flip 0.893 / 0.762, Gaussian 0.800 / 0.766, ALIE 0.700 / 0.746 → no clear winner, raw kept. | 10 rounds is far too few (even clean FedAvg 0.74 at lr 0.01); use the default 40. `raw` still quarantines many honest clients; compare `relative` on real data. Stage 7 scaling-test margin lowered 0.2 → 0.1 (lr 0.05 FedAvg recovers more). Single seed. |
 | 9b | 2026-11-19 | *(branch `stage-9-ledger`)* **Quarantine cap** `reputation.max_quarantine_fraction: 0.4` [NOT IN README]: if more clients fall below τ than free slots (8 of 20), the lowest reputations are quarantined and the rest are held at τ. Reason: real-data V5, 40 rounds, sign flip 20 % reached only acc 0.740 / F1 0.653, with honest clients quarantined in 6-round waves (released at r = τ, one score < τ sends them straight back) and **5 of 40 rounds with zero participants**. | 149 passed (2 new). Synthetic, lr 0.05, 40 rounds, acc / F1 (mean clients selected per round): sign flip no cap 0.913 / 0.858 (5.0, 1 empty round) → cap 0.903 / 0.774 (8.7); label flip 0.926 / 0.893 (5.1) → 0.915 / 0.878 (8.9); Gaussian 0.914 / 0.800 (4.8) → 0.898 / 0.759 (8.8); ALIE 0.860 / 0.700 (4.8, **5 empty rounds**) → 0.908 / 0.776 (9.0). | Synthetic data is easy enough that 5 clients suffice, so the cap's benefit should be larger on real data. Clean-FedAvg real-data reference (Stage 4, lr 0.05) still needed to judge the absolute level. |
+| 10 | 2026-11-26 | *(branch `stage-10-runner`)* Experiment runner: grid + priority order (`experiments/grid.py`), resumable runner with per-run `config.yaml` / `rounds.csv` / `summary.json` (`experiments/runner.py`), 7.4 run summary (`src/metrics/summary.py`), mean ± 95 % CI tables, attack impact, clean premium, defence statistics (`src/metrics/report.py`), plots (`src/metrics/plots.py`), CLI `experiments/stage10_grid.py`, notebook cells | 156 passed (9 new): grid sizes match 7.3, clean-run sharing, seed-major order, quarantine / block-rate / window metrics on a hand-made history, CI and paired drop/premium on hand-made results, **smoke grid end-to-end on synthetic data (9 runs → tables + plots) and re-run skips all 9** | Headline metric = mean of the last 5 rounds [NOT IN README] (real-data curves oscillate; last round also stored). The data sample / test set is fixed across seeds (seed varies partition, attackers, init, training). Cost on Colab ≈ 3–4 min per 40-round run → main block ≈ 30 h, full grid ≈ 100 h: run in slices with `--max-runs` (resumable) or `--seeds 1` first. The false-quarantine question from Stage 8 is still open; the grid will measure it (`false_quarantine_rate`). |

@@ -168,12 +168,34 @@ aggregator:
 ablation:
   variant: V5                    # V1..V5 (7.2); only used when aggregator == proposed
 
-experiment:
-  n_seeds: 3
+experiment:                      # 7.3 experiment grid (Stage 10 runner)
+  n_seeds: 3                     # seed k uses seed + k (k = 0 is the base seed)
+  rounds: null                   # null = fl.rounds (40)
   attacks: [label_flip, sign_flip, gaussian, scaling, alie, minmax]
-  malicious_fractions: [0.0, 0.1, 0.2, 0.3, 0.4]
+  malicious_fractions: [0.0, 0.1, 0.2, 0.3, 0.4]   # 0.0 = one clean run per method (attack "none")
   placements: [spread, concentrated]
   alphas: [0.5, 0.1]
   baselines: [fedavg, median, trimmed_mean, krum, multikrum, fltrust]
+  proposed: "proposed:V5"        # full method, run in every block
   ablation_variants: [V1, V2, V3, V4, V5]
-  priority: [main_alpha05_spread, concentrated, ablation, alpha01]   # N-BaIoT step dropped
+  # 7.3 priority order (N-BaIoT step dropped). Blocks:
+  #   main         = baselines + proposed, alpha 0.5, spread, all attacks x fractions
+  #   concentrated = same, concentrated placement (clean runs shared with main)
+  #   ablation     = V1..V5, alpha 0.5, spread, all attacks x fractions
+  #   alpha01      = baselines + proposed, alpha 0.1, spread
+  priority: [main, concentrated, ablation, alpha01]
+  # [NOT IN README] headline metrics = mean over the last N evaluated rounds (real-data
+  # curves oscillate round to round); the last-round value is stored too.
+  final_window: 5
+  ci_level: 0.95                 # mean ± 95 % CI over seeds (Student t)
+  curve_fraction: 0.2            # malicious fraction shown in the per-round curve plots
+  save_ledger: false             # true = write each proposed run's ledger .jsonl (Drive space)
+  # Smoke grid: tiny end-to-end check of the runner, tables and plots (synthetic data).
+  smoke:
+    methods: [fedavg, median, "proposed:V5"]
+    attacks: [sign_flip, label_flip]
+    malicious_fractions: [0.0, 0.2]
+    placements: [spread]
+    alphas: [0.5]
+    n_seeds: 2
+    rounds: 3
