@@ -1,0 +1,10 @@
+# Tested locally on Python 3.11 (CPU). On Colab everything is preinstalled.
+# CPU-only torch locally: pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+torch==2.15.0
+numpy==2.3.5
+pandas==3.0.1
+scikit-learn==1.8.0
+scipy==1.17.1
+matplotlib==3.10.8
+pyyaml==6.0.3
+pytest==9.1.1

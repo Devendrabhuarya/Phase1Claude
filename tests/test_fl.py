@@ -1,0 +1,99 @@
+import numpy as np
+import pytest
+import torch
+
+from src.aggregators import FLTrust, MultiKrum, Proposed, TrimmedMean, build_aggregator
+from src.attacks import alie_z, poison_data, poison_updates, select_malicious
+from src.data import prepare_data
+from src.fl import run_centralized, run_federated
+from src.model import class_weights
+from src.partition import client_table, partition
+from src.utils import load_config
+
+
+@pytest.fixture(scope="module")
+def cfg():
+    return load_config()
+
+
+@pytest.fixture(scope="module")
+def setup(cfg):
+    data = prepare_data(cfg, synthetic=True)
+    return data, partition(data.yf_pool, data.fine_class_names, cfg, 42)
+
+
+def test_partition(cfg, setup):
+    data, part = setup
+    assert part.n_clients == 20
+    all_idx = np.concatenate(part.client_indices)
+    assert len(all_idx) == len(np.unique(all_idx))                # no row shared
+    t = client_table(part, data.yf_pool, data.fine_class_names)
+    frac = t["Benign"] / t["total"]
+    assert (frac > 0.25).all() and (frac < 0.55).all()
+
+
+def test_class_weights():
+    y = np.array([0] * 90 + [1] * 10)
+    bal = class_weights(y, 2, "balanced", 10)
+    assert torch.allclose(class_weights(y, 2, "sqrt", 10), bal.sqrt())
+    assert class_weights(y, 2, "none", 10) is None
+
+
+def test_attacks(cfg):
+    zones = ["A"] * 7 + ["B"] * 7 + ["C"] * 6
+    mal = select_malicious(zones, 0.4, 0)
+    assert len(mal) == 8 and {zones[m] for m in mal} == {"A", "B", "C"}
+    _, y = poison_data("label_flip", None, np.array([0, 3, 5]))
+    assert list(y) == [0, 0, 0]
+    U = torch.randn(10, 6)
+    mask = torch.tensor([True] * 4 + [False] * 6)
+    assert torch.allclose(poison_updates("sign_flip", U, mask, cfg)[:4], -U[:4])
+    for a in ("alie", "minmax"):
+        P = poison_updates(a, U, mask, cfg)
+        assert torch.allclose(P[0], P[3]) and torch.equal(P[4:], U[4:])  # colluding; benign kept
+    assert alie_z(20, 8) > 0
+
+
+def _ctx(n, g0, rnd=1):
+    return {"round": rnd, "n_samples": torch.ones(n), "root_update": lambda: g0}
+
+
+def test_baselines_resist_outlier(cfg):
+    honest = torch.ones(8, 4) + 0.01 * torch.randn(8, 4)
+    U = torch.cat([honest, torch.full((2, 4), -50.0)])
+    for agg in (TrimmedMean(cfg, 10), MultiKrum(cfg, 10), FLTrust(cfg, 10)):
+        out, _ = agg.aggregate(U, list(range(10)), _ctx(10, torch.ones(4)))
+        assert (out > 0).all(), type(agg).__name__
+
+
+def test_proposed_keeps_honest_weight_and_quarantines(cfg):
+    """Honest clients keep full weight (output ~ their mean, not shrunk); sign flippers
+    get weight 0, lose reputation and are quarantined within a few rounds."""
+    agg = Proposed(cfg, 10)
+    for rnd in range(1, 6):
+        agg.excluded(rnd)
+        U = torch.cat([torch.ones(8, 4) + 0.05 * torch.randn(8, 4), -torch.ones(2, 4)])
+        active = [c for c in range(10) if c not in agg.q_until]
+        out, _ = agg.aggregate(U[active], active, _ctx(len(active), torch.ones(4), rnd))
+        assert (out > 0.8).all()
+    assert {8, 9} <= set(agg.q_until) and not set(range(8)) & set(agg.q_until)
+    assert build_aggregator("proposed_norep", cfg, 10).use_rep is False
+
+
+def test_repeat_offenders_stay_out_longer(cfg):
+    agg = Proposed(cfg, 4)
+    agg.offences[3], agg.rep[3] = 1, 0.0
+    agg.aggregate(torch.cat([torch.ones(3, 2), -torch.ones(1, 2)]), [0, 1, 2, 3],
+                  _ctx(4, torch.ones(2), rnd=5))
+    assert agg.q_until[3] == 5 + 2 * cfg["proposed"]["quarantine_rounds"]
+
+
+def test_end_to_end(cfg, setup):
+    data, part = setup
+    fed = run_federated(data, part, cfg, "fedavg", "sign_flip", 0.4, rounds=12)["summary"]
+    rta = run_federated(data, part, cfg, "proposed", "sign_flip", 0.4, rounds=12)["summary"]
+    clean = run_federated(data, part, cfg, "proposed", rounds=12)["summary"]
+    assert rta["macro_f1"] > fed["macro_f1"] + 0.3
+    assert rta["attackers_excluded"] >= 0.75
+    assert clean["honest_excluded"] < 0.1
+    assert run_centralized(data, cfg, 42, epochs=2)["accuracy"] > 0.8

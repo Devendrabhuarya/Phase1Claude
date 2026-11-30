@@ -1,0 +1,104 @@
+# FL-IDS v2 — every setting in one file. Values marked [tuned] were chosen with
+# centralized sweeps on the real CICIoT2023 sample (see README, "Design decisions").
+
+seed: 42
+dataset: ciciot2023            # part of the cache file name (re-uses the Drive cache)
+task: multiclass               # multiclass (8 classes) | binary (Benign vs Attack)
+
+paths:
+  data_dir: /content/drive/MyDrive/CICIoT2023
+  file_pattern: "Merged*.csv"
+  cache_dir: /content/drive/MyDrive/fl-ids-results/cache     # class-capped sample (.npz)
+  results_dir: /content/drive/MyDrive/fl-ids-results/v2
+
+data:
+  label_column: Label
+  n_expected_features: 39
+  classes: [Benign, DDoS, DoS, Recon, Spoofing, Mirai, Web, BruteForce]
+  # upper-cased labels with '-', '_' and spaces removed; checked IN ORDER (DDOS before DOS)
+  label_keywords:
+    - [BENIGN, Benign]
+    - [DDOS, DDoS]
+    - [DOS, DoS]
+    - [MIRAI, Mirai]
+    - [RECON, Recon]
+    - [VULNERABILITYSCAN, Recon]
+    - [SPOOFING, Spoofing]
+    - [MITM, Spoofing]
+    - [BRUTEFORCE, BruteForce]
+    - [SQLINJECTION, Web]
+    - [XSS, Web]
+    - [COMMANDINJECTION, Web]
+    - [BACKDOOR, Web]
+    - [UPLOADING, Web]
+    - [BROWSERHIJACKING, Web]
+  class_cap: 50000             # rows kept per class (rare classes keep all rows)
+  class_cap_overrides: {Benign: 200000}   # every client holds 30-50 % Benign
+  chunk_size: 100000
+  drop_duplicates: true        # duplicates would leak between train and test
+  float_dtype: float32
+  test_fraction: 0.2           # global stratified test set
+  root_size: 500               # server's small clean root set (FLTrust, proposed)
+  feature_transform: signed_log1p   # [tuned] sign(x)*log1p(|x|) before scaling
+
+partition:                     # zone-based non-IID clients
+  zones:
+    A: {n_clients: 7, dominant: [DDoS, DoS]}
+    B: {n_clients: 7, dominant: [Recon, Spoofing, BruteForce]}
+    C: {n_clients: 6, dominant: [Mirai, Web]}
+  dirichlet_alpha: 0.5
+  benign_fraction: [0.3, 0.5]
+  zone_dominant_fraction: 0.75
+  min_samples_per_client: 50
+
+model:
+  hidden_sizes: [128, 64]      # [tuned] [256, 128] scored the same and is 2x slower
+  dropout: 0.2
+
+training:
+  lr: 0.05
+  momentum: 0.9
+  local_epochs: 2
+  batch_size: 256
+  class_weight_mode: sqrt      # [tuned] balanced | sqrt | none
+  class_weight_max: 10.0
+
+fl:
+  rounds: 30
+  final_window: 5              # headline metric = mean of the last 5 rounds
+  eval_batch_size: 8192
+
+attacks:
+  sign_flip_scale: 1.0
+  alie_z: null                 # null = from n and f (Baruch et al., 2019)
+  minmax_gamma_init: 10.0
+  minmax_tol: 1.0e-5
+
+aggregators:
+  trimmed_mean_beta: 0.2       # trims >= the attacker fraction it must survive
+  multikrum_f_fraction: 0.4    # f = 40 % of clients (largest attacker fraction studied)
+  root_steps: match_clients    # g0 uses as many SGD steps as an average client
+
+proposed:                      # RTA, see src/aggregators.py
+  reputation: true             # false = trust-weighted aggregation only (ablation)
+  rep_beta: 0.8                # r <- beta r + (1-beta) s
+  rep_init: 0.5
+  rep_threshold: 0.3
+  quarantine_rounds: 10        # k-th quarantine lasts 10 * 2^(k-1) rounds
+  release_value: 0.5
+  max_quarantine_fraction: 0.45
+
+experiment:
+  n_seeds: 3                   # seed k uses seed + k
+  methods: [fedavg, trimmed_mean, multikrum, fltrust, proposed]
+  attacks: [sign_flip, label_flip, alie, minmax]
+  fractions: [0.2, 0.4]
+  centralized_epochs: 10
+  grids:                       # overrides per grid (see experiments/run.py)
+    main:   {task: multiclass}
+    binary: {task: binary, fractions: [0.4]}
+    quick:  {task: multiclass, n_seeds: 1, rounds: 20, methods: [fedavg, fltrust, proposed],
+             fractions: [0.4]}
+    ablation: {task: multiclass, methods: [proposed, proposed_norep]}
+    smoke:  {task: multiclass, n_seeds: 1, rounds: 3, methods: [fedavg, fltrust, proposed],
+             attacks: [sign_flip, label_flip], fractions: [0.4]}
