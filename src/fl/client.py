@@ -15,8 +15,13 @@ from torch import nn
 from src.models.mlp import get_weights, set_weights
 
 
-def class_weights(y: np.ndarray, n_classes: int, max_weight: float) -> torch.Tensor:
-    """Balanced weights n / (k * n_c) over the classes present locally, capped at ``max_weight``.
+def class_weights(y: np.ndarray, n_classes: int, max_weight: float,
+                  mode: str = "balanced") -> torch.Tensor:
+    """Per-class loss weights over the classes present locally, capped at ``max_weight``.
+
+    * ``balanced``: n / (k · n_c)
+    * ``sqrt``: sqrt of the balanced weight (milder: fewer false alarms on the
+      majority class while rare classes still get more weight)
 
     Classes absent from the client get weight 1 (they never appear in its loss).
     """
@@ -24,6 +29,10 @@ def class_weights(y: np.ndarray, n_classes: int, max_weight: float) -> torch.Ten
     present = counts > 0
     w = np.ones(n_classes)
     w[present] = counts.sum() / (present.sum() * counts[present])
+    if mode == "sqrt":
+        w[present] = np.sqrt(w[present])
+    elif mode != "balanced":
+        raise ValueError(f"Unknown training.class_weight_mode '{mode}'")
     return torch.tensor(np.minimum(w, max_weight), dtype=torch.float32)
 
 
@@ -38,7 +47,9 @@ def train_local(model: nn.Module, X: np.ndarray, y: np.ndarray, training_cfg: di
     t = training_cfg
     epochs = t["local_epochs"] if epochs is None else epochs
     batch_size = t["batch_size"] if batch_size is None else batch_size
-    weight = class_weights(y, n_classes, t["class_weight_max"]) if t["class_weighted"] else None
+    mode = t.get("class_weight_mode", "balanced")
+    weight = (class_weights(y, n_classes, t["class_weight_max"], mode)
+              if t["class_weighted"] and mode != "none" else None)
     loss_fn = nn.CrossEntropyLoss(weight=weight)
     if t["optimizer"] != "sgd":
         raise ValueError("Only SGD is implemented")

@@ -101,3 +101,14 @@ def test_fl_run_reproducible(cfg):
     r1 = run_federated(data, cfg, get_aggregator("fedavg"), rounds=2, verbose=False)
     r2 = run_federated(data, cfg, get_aggregator("fedavg"), rounds=2, verbose=False)
     assert torch.equal(r1["weights"], r2["weights"])
+
+
+def test_class_weight_modes():
+    """sqrt = square root of the balanced weights (milder); unknown modes raise."""
+    y = np.array([0] * 90 + [1] * 10)
+    bal = class_weights(y, 2, max_weight=10.0)
+    sq = class_weights(y, 2, max_weight=10.0, mode="sqrt")
+    assert torch.allclose(sq, bal.sqrt())
+    assert sq[1] / sq[0] < bal[1] / bal[0]
+    with pytest.raises(ValueError):
+        class_weights(y, 2, max_weight=10.0, mode="focal")

@@ -6,7 +6,10 @@ Pipeline (``prepare_dataset``):
 2. optional removal of shortcut features (Time_To_Live, IAT)
 3. stratified split: 20 % global test set -> ~500 root flows from the rest
    -> remaining rows form the client pool (partitioned in Stage 3)
-4. ``Preprocessor`` fitted on the client pool only (median imputation of
+4. optional per-value feature transform (``data.feature_transform``,
+   e.g. sign(x)·log1p(|x|) for the heavy-tailed CICIoT2023 features) — a fixed
+   function, nothing is learned, so it cannot leak test information
+5. ``Preprocessor`` fitted on the client pool only (median imputation of
    NaN/inf + standard scaling), then applied to pool, test and root.
 """
 
@@ -62,6 +65,20 @@ class Preprocessor:
 
     def fit_transform(self, X: np.ndarray) -> np.ndarray:
         return self.fit(X).transform(X)
+
+
+def feature_transform(X: np.ndarray, name: Optional[str]) -> np.ndarray:
+    """Fixed element-wise transform applied before imputation/scaling.
+
+    ``none``/None: unchanged. ``signed_log1p``: sign(x)·log1p(|x|) (NaN/inf kept,
+    the Preprocessor handles them).
+    """
+    if name in (None, "none"):
+        return X
+    if name == "signed_log1p":
+        with np.errstate(invalid="ignore"):
+            return (np.sign(X) * np.log1p(np.abs(X))).astype(np.float32)
+    raise ValueError(f"Unknown data.feature_transform '{name}'")
 
 
 def select_features(feature_names: Sequence[str], drop: Sequence[str]) -> list:
@@ -139,7 +156,7 @@ def build_bundle(sample: SampledData, cfg: dict) -> DatasetBundle:
     d = cfg["data"]
     drop = d["shortcut_features"] if d["drop_shortcut_features"] else []
     keep = select_features(sample.feature_names, drop)
-    X = sample.X[:, keep]
+    X = feature_transform(sample.X[:, keep], d.get("feature_transform"))
     names = [sample.feature_names[i] for i in keep]
 
     extra = max(0, int(d.get("root_size_proposed") or 0) - int(d["root_size"]))

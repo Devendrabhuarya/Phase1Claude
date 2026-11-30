@@ -236,3 +236,21 @@ def test_proposed_root_set_contains_fltrust_root(cfg, files):
     np.testing.assert_array_equal(b.X_root_proposed[:80], b.X_root)
     cfg["data"]["root_size_proposed"] = None
     assert build_bundle(s, cfg).X_root_proposed is None
+
+
+def test_feature_transform():
+    from src.data.preprocess import feature_transform
+    X = np.array([[-100.0, 0.0, np.e - 1, np.inf, np.nan]], dtype=np.float32)
+    assert feature_transform(X, "none") is X and feature_transform(X, None) is X
+    t = feature_transform(X, "signed_log1p")
+    np.testing.assert_allclose(t[0, :3], [-np.log1p(100.0), 0.0, 1.0], rtol=1e-6)
+    assert np.isposinf(t[0, 3]) and np.isnan(t[0, 4])     # left for the Preprocessor
+    with pytest.raises(ValueError):
+        feature_transform(X, "quantile")
+
+
+def test_feature_transform_in_bundle(cfg, files):
+    s = _load(cfg, files)
+    cfg["data"]["feature_transform"] = "signed_log1p"
+    b = build_bundle(s, cfg)
+    assert np.isfinite(b.X_pool).all() and np.isfinite(b.X_test).all()

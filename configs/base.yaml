@@ -34,6 +34,9 @@ data:
   scaling: standard              # StandardScaler fitted on training data only
   shortcut_features: [Time_To_Live, IAT]   # 5.1 shortcut-feature check
   drop_shortcut_features: false  # set true if the Stage-5 check says so
+  # [NOT IN README] fixed transform before imputation/scaling: none | signed_log1p
+  # (chosen with experiments/stage11_sweep.py; applies to every method)
+  feature_transform: none
 
 shortcut_check:                  # 5.1 centralized 39- vs 37-feature comparison (Stage 5)
   epochs: 10                     # [NOT IN README] centralized training epochs
@@ -59,6 +62,9 @@ model:
 training:
   loss: cross_entropy
   class_weighted: true
+  # [NOT IN README] balanced (n / (k n_c)) | sqrt (milder) | none
+  # (chosen with experiments/stage11_sweep.py; applies to every method)
+  class_weight_mode: balanced
   class_weight_max: 10.0         # [NOT IN README] cap on balanced class weights (rare local classes)
   optimizer: sgd
   # README 6.1 says 0.01. Changed to 0.05 [NOT IN README] for every method: on synthetic
