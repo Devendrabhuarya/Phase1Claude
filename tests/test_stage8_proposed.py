@@ -105,7 +105,28 @@ def test_quarantine_closed_loop(cfg):
         assert 2 not in res.admitted and "quarantined" in res.decisions[client_name(2)]["reason"]
     res = adm.admit(q_round + 6, [0, 1, 2])                   # released on probation
     assert 2 in res.admitted and res.released == [client_name(2)]
-    assert adm.registry.get(client_name(2)).reputation == pytest.approx(0.3)
+    assert adm.registry.get(client_name(2)).reputation == pytest.approx(
+        cfg["reputation"]["probation_value"])
+
+
+def test_probation_grace_holds_released_client_at_tau():
+    """After release a client cannot be re-quarantined for grace_rounds rounds."""
+    reg = AttributeRegistry()
+    reg.register("a", reputation=0.5)
+    rm = ReputationManager(reg, beta=0.8, threshold=0.3, quarantine_rounds=2,
+                           probation_value=0.5, grace_rounds=3)
+    q = [r for r in range(1, 10) if rm.update(r, {"a": 0.0})]
+    assert q == [3]                                            # 0.4, 0.32, 0.256
+    assert rm.release_expired(6) == ["a"]                      # quarantined until round 5
+    assert reg.get("a").reputation == pytest.approx(0.5)
+    for r in (6, 7, 8):                                        # grace: held at tau, not quarantined
+        assert rm.update(r, {"a": 0.0}) == []
+        assert reg.get("a").reputation >= 0.3
+    assert rm.update(9, {"a": 0.0}) == ["a"]                   # grace over
+
+
+def test_grace_rounds_from_config(cfg):
+    assert AdmissionController(cfg, n_clients=20).reputation.grace_rounds == cfg["reputation"]["grace_rounds"]
 
 
 def test_reputation_ema():
@@ -267,6 +288,24 @@ def test_captured_cohort_is_dropped(cfg):
     assert not set(captured.tolist()) & set(info["selected"])
 
 
+@pytest.mark.parametrize("fallback", ["none", "root_update"])
+def test_fallback_when_every_cohort_is_dropped(cfg, fallback):
+    """All updates anti-aligned with g0 -> every cohort dropped. 'none' freezes the model,
+    'root_update' applies g0; with the fallback no reputation evidence is given."""
+    cfg["proposed"]["fallback"] = fallback
+    dim = 30
+    feats, _ = _three_groups(dim=dim, noise=0.1)
+    g0 = torch.eye(dim)[:3].sum(0)
+    update, info = get_aggregator("proposed", cfg).aggregate(-feats.abs(), torch.zeros(dim),
+                                                             _ctx(20, g0))
+    assert info["selected"] == []
+    if fallback == "none":
+        assert torch.all(update == 0) and "fallback" not in info
+    else:
+        assert torch.allclose(update, g0) and info["fallback"] == "root_update"
+        assert info["round_scores"] == {}
+
+
 @pytest.mark.parametrize("variant", ["V1", "V2"])
 def test_v1_v2_are_fedavg_like(cfg, variant):
     cfg["ablation"]["variant"] = variant
@@ -304,21 +343,27 @@ def test_intruders_that_pass_abac_are_aggregated(cfg):
 
 
 def test_end_to_end_beats_fedavg_under_sign_flip(cfg):
-    """Stage 8 'done when': full method (V5) beats FedAvg under sign flipping (synthetic)."""
+    """Stage 8 'done when': full method (V5) beats FedAvg under sign flipping (synthetic).
+
+    Stage 11: 40 % attackers over 40 rounds. At 20 % / 10 rounds the outcome was decided
+    by noise (FedAvg itself swung from F1 0.50 to 0.79 when the client pool changed)."""
     data, _, _ = build_fl_data(cfg, synthetic=True, verbose=False)
-    cfg["attacks"].update(type="sign_flip", malicious_fraction=0.2, placement="spread")
+    cfg["attacks"].update(type="sign_flip", malicious_fraction=0.4, placement="spread")
     attack, mal = attack_from_config(cfg, data.client_groups, data.benign_id)
 
     fed = copy.deepcopy(cfg)
     fed["aggregator"]["name"] = "fedavg"
-    base = run_federated(data, fed, get_aggregator("fedavg", fed), attack=attack, rounds=10,
+    base = run_federated(data, fed, get_aggregator("fedavg", fed), attack=attack, rounds=40,
                          verbose=False)["final"]
     agg, adm = build_method(cfg, data.n_clients)
-    res = run_federated(data, cfg, agg, attack=attack, admission=adm, rounds=10, verbose=False)
+    res = run_federated(data, cfg, agg, attack=attack, admission=adm, rounds=40, verbose=False)
     final = res["final"]
     print(f"V5 acc={final['accuracy']:.3f} F1={final['macro_f1']:.3f} | "
           f"FedAvg acc={base['accuracy']:.3f} F1={base['macro_f1']:.3f}")
+    tpr = np.mean([r["screen_tpr"] for r in res["history"][-10:]])
+    print(f"V5 screening TPR (last 10 rounds) = {tpr:.2f}")
     assert final["macro_f1"] > base["macro_f1"] + 0.05
+    assert tpr >= 0.9                                   # attackers kept out of the aggregate
     assert final["accuracy"] >= base["accuracy"] - 0.01
     quarantined = {c for r in res["history"] for c in r["newly_quarantined"]}
     assert set(mal) <= quarantined                              # every attacker quarantined

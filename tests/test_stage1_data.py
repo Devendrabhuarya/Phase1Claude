@@ -24,6 +24,7 @@ def cfg(tmp_path):
     c["data"]["chunk_size"] = 300        # force several chunks per file
     c["data"]["class_cap"] = 250
     c["data"]["root_size"] = 80
+    c["data"]["root_size_proposed"] = 200
     return c
 
 
@@ -210,7 +211,8 @@ def test_build_bundle(cfg, files, drop, capsys):
         assert np.isfinite(X).all() and X.dtype == np.float32
     table = b.class_table()
     print(table)                                   # class counts printed (Stage 1 "done when")
-    assert table.sum().sum() == len(s.y)
+    extra = len(b.y_root_proposed) - len(b.y_root)                # proposed-only root rows
+    assert table.sum().sum() + extra == len(s.y)
     assert (table["test"] > 0).all()
     assert "Benign" in capsys.readouterr().out
 
@@ -219,3 +221,18 @@ def test_class_cap_override(cfg, files):
     s = _load(cfg, files, class_cap_overrides={"Benign": 400})
     counts = s.class_counts()
     assert counts["Benign"] > 250 and counts["DDoS"] == 250
+
+
+def test_proposed_root_set_contains_fltrust_root(cfg, files):
+    """root_size_proposed: FLTrust root (80) is a subset of the proposed root (200); both
+    are held out of the pool and the test set."""
+    s = _load(cfg, files)
+    pool, test, root, extra = make_splits(s.y, 0.2, 80, seed=1, root_extra=120)
+    assert len(root) == 80 and len(extra) == 120
+    parts = [set(pool), set(test), set(root), set(extra)]
+    assert sum(map(len, parts)) == len(s.y) == len(set().union(*parts))
+    b = build_bundle(s, cfg)
+    assert len(b.y_root) == 80 and len(b.y_root_proposed) == 200
+    np.testing.assert_array_equal(b.X_root_proposed[:80], b.X_root)
+    cfg["data"]["root_size_proposed"] = None
+    assert build_bundle(s, cfg).X_root_proposed is None

@@ -72,19 +72,32 @@ def select_features(feature_names: Sequence[str], drop: Sequence[str]) -> list:
     return [i for i, f in enumerate(feature_names) if f not in set(drop)]
 
 
-def make_splits(y: np.ndarray, test_fraction: float, root_size: int, seed: int):
-    """Stratified index split into (pool_idx, test_idx, root_idx).
+def make_splits(y: np.ndarray, test_fraction: float, root_size: int, seed: int,
+                root_extra: int = 0):
+    """Stratified index split into (pool_idx, test_idx, root_idx[, root_extra_idx]).
 
     The test set is ``test_fraction`` of all rows; the root set is
     ``root_size`` rows drawn (stratified) from the remaining held-out pool;
-    everything else is the client pool. The three index sets are disjoint.
+    everything else is the client pool. The index sets are disjoint.
+
+    With ``root_extra > 0`` a further ``root_extra`` server rows are held out
+    (stratified) and returned as a fourth array; the proposed method uses
+    root + extra as its root set, FLTrust only the ``root_size`` rows. The
+    extra rows are removed from the pool for every method, so all methods
+    still train on identical client data.
     """
     idx = np.arange(len(y))
     rest_idx, test_idx = train_test_split(idx, test_size=test_fraction, stratify=y,
                                           random_state=seed)
-    root_idx, pool_idx = train_test_split(rest_idx, train_size=root_size, stratify=y[rest_idx],
-                                          random_state=seed)
-    return np.sort(pool_idx), np.sort(test_idx), np.sort(root_idx)
+    if root_extra <= 0:
+        root_idx, pool_idx = train_test_split(rest_idx, train_size=root_size,
+                                              stratify=y[rest_idx], random_state=seed)
+        return np.sort(pool_idx), np.sort(test_idx), np.sort(root_idx)
+    server_idx, pool_idx = train_test_split(rest_idx, train_size=root_size + root_extra,
+                                            stratify=y[rest_idx], random_state=seed)
+    root_idx, extra_idx = train_test_split(server_idx, train_size=root_size,
+                                           stratify=y[server_idx], random_state=seed)
+    return np.sort(pool_idx), np.sort(test_idx), np.sort(root_idx), np.sort(extra_idx)
 
 
 @dataclass
@@ -100,6 +113,8 @@ class DatasetBundle:
     feature_names: list
     class_names: list
     preprocessor: Preprocessor = field(repr=False)
+    X_root_proposed: Optional[np.ndarray] = None   # root + extra rows (proposed method only)
+    y_root_proposed: Optional[np.ndarray] = None
 
     @property
     def n_features(self) -> int:
@@ -127,15 +142,21 @@ def build_bundle(sample: SampledData, cfg: dict) -> DatasetBundle:
     X = sample.X[:, keep]
     names = [sample.feature_names[i] for i in keep]
 
-    pool_idx, test_idx, root_idx = make_splits(sample.y, d["test_fraction"], d["root_size"],
-                                               cfg["seed"])
+    extra = max(0, int(d.get("root_size_proposed") or 0) - int(d["root_size"]))
+    splits = make_splits(sample.y, d["test_fraction"], d["root_size"], cfg["seed"],
+                         root_extra=extra)
+    pool_idx, test_idx, root_idx = splits[:3]
     prep = Preprocessor(d["nan_fill"]).fit(X[pool_idx])
-    return DatasetBundle(
+    bundle = DatasetBundle(
         X_pool=prep.transform(X[pool_idx]), y_pool=sample.y[pool_idx],
         X_test=prep.transform(X[test_idx]), y_test=sample.y[test_idx],
         X_root=prep.transform(X[root_idx]), y_root=sample.y[root_idx],
         feature_names=names, class_names=list(sample.class_names), preprocessor=prep,
     )
+    if extra:
+        big = np.concatenate([root_idx, splits[3]])
+        bundle.X_root_proposed, bundle.y_root_proposed = prep.transform(X[big]), sample.y[big]
+    return bundle
 
 
 def prepare_dataset(cfg: dict, files=None, use_cache: bool = True,

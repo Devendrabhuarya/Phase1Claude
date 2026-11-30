@@ -94,12 +94,18 @@ def run_one(spec, cfg: dict, cache: DataCache, rounds: int | None = None) -> dic
 
 
 def run_grid(cfg: dict, specs: list, synthetic: bool = False, rounds: int | None = None,
-             max_runs: int | None = None) -> dict:
-    """Run every spec not finished yet (at most ``max_runs`` new ones)."""
+             max_runs: int | None = None, redo=()) -> dict:
+    """Run every spec not finished yet (at most ``max_runs`` new ones).
+
+    ``redo``: methods (e.g. ``["proposed:V5"]``) whose finished runs are run again
+    (used while tuning V5: the baselines' results are kept).
+    """
+    redo = set(redo or ())
     e_rounds = cfg["experiment"].get("rounds")
     rounds = rounds if rounds is not None else e_rounds
     cache = DataCache(cfg, synthetic)
-    todo = [s for s in specs if not run_is_done(run_dir(cfg, s) / "summary.json")]
+    todo = [s for s in specs
+            if s.method in redo or not run_is_done(run_dir(cfg, s) / "summary.json")]
     log.info("%d runs in grid, %d already done, %d to run%s", len(specs), len(specs) - len(todo),
              len(todo), f" (limit {max_runs})" if max_runs else "")
     if max_runs is not None:

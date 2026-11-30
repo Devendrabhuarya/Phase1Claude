@@ -8,7 +8,9 @@ blocks in the README priority order:
 2. ``concentrated``  same methods, concentrated placement
 3. ``ablation``      proposed V1..V5, alpha = 0.5, spread
 4. ``alpha01``       baselines + proposed V5, alpha = 0.1 (hard non-IID), spread
-(+ ``smoke``: a tiny grid from ``experiment.smoke`` to test the pipeline.)
+(+ ``mini``: fast V5 tuning grid from ``experiment.mini`` — fedavg, fltrust, V5;
+ + ``smoke``: a tiny grid from ``experiment.smoke`` to test the pipeline.)
+Stage 11: ``all`` = main, concentrated, alpha01 (ablation only when named).
 
 Rules:
 * Fraction 0 means no attacker, so the attack type and placement do not matter:
@@ -24,7 +26,7 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass
 
-BLOCKS = ("main", "concentrated", "ablation", "alpha01", "smoke")
+BLOCKS = ("main", "concentrated", "ablation", "alpha01", "mini", "smoke")
 
 
 @dataclass(frozen=True)
@@ -94,8 +96,8 @@ def block_runs(cfg: dict, block: str, n_seeds: int | None = None) -> list:
         return cells(variants, attacks, fracs, ["spread"], [alpha_main], n)
     if block == "alpha01":
         return cells(main_methods, attacks, fracs, ["spread"], [alpha_hard], n)
-    if block == "smoke":
-        s = e["smoke"]
+    if block in ("smoke", "mini"):
+        s = e[block]
         return cells(s["methods"], s["attacks"], s["malicious_fractions"], s["placements"],
                      s["alphas"], s["n_seeds"] if n_seeds is None else n_seeds)
     raise ValueError(f"Unknown grid block '{block}'. Choose from {BLOCKS} or 'all'.")

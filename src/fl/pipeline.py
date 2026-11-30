@@ -11,6 +11,8 @@ from src.fl.server import FLData, make_fl_data
 def synthetic_bundle(cfg: dict, counts=None) -> DatasetBundle:
     """Bundle from in-memory synthetic data (root set shrunk to fit the small data)."""
     cfg["data"]["root_size"] = min(cfg["data"]["root_size"], 120)
+    if cfg["data"].get("root_size_proposed"):
+        cfg["data"]["root_size_proposed"] = min(cfg["data"]["root_size_proposed"], 360)
     return build_bundle(make_synthetic_sample(counts or SYNTHETIC_FL_COUNTS, cfg["seed"]), cfg)
 
 

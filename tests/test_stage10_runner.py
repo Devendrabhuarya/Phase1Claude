@@ -26,8 +26,18 @@ def test_block_sizes_follow_readme_grid(cfg):
     assert len(block_runs(cfg, "concentrated")) == 24 * 7 * 3      # clean runs not repeated
     assert len(block_runs(cfg, "ablation")) == 25 * 5 * 3
     assert len(block_runs(cfg, "alpha01")) == 25 * 7 * 3
-    # V5 of the ablation is the main block's proposed method -> shared
-    assert len(build_grid(cfg, ["all"])) == 525 + 504 + 25 * 4 * 3 + 525
+    # Stage 11: "all" = main, concentrated, alpha01 (no V1..V4 ablation)
+    assert len(build_grid(cfg, ["all"])) == 525 + 504 + 525
+    # V5 of an explicitly requested ablation is the main block's proposed method -> shared
+    assert len(build_grid(cfg, ["main", "ablation"])) == 525 + 25 * 4 * 3
+    assert {r.method for r in build_grid(cfg, ["all"])} == set(cfg["experiment"]["baselines"]) | {"proposed:V5"}
+
+
+def test_mini_grid(cfg):
+    runs = block_runs(cfg, "mini")
+    assert len(runs) == 3 * (1 + 4 * 2)                             # 3 methods x (clean + 4 attacks x 2)
+    assert {r.method for r in runs} == {"fedavg", "fltrust", "proposed:V5"}
+    assert {r.seed_index for r in runs} == {0}
 
 
 def test_grid_rules(cfg):

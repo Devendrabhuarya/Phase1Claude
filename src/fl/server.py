@@ -43,6 +43,8 @@ class FLData:
     X_root: np.ndarray
     y_root: np.ndarray
     class_names: list
+    X_root_proposed: Optional[np.ndarray] = None   # larger root set, proposed method only
+    y_root_proposed: Optional[np.ndarray] = None
 
     @property
     def n_clients(self) -> int:
@@ -70,6 +72,8 @@ def make_fl_data(bundle: DatasetBundle, partition: Partition) -> FLData:
         X_test=bundle.X_test, y_test=bundle.y_test,
         X_root=bundle.X_root, y_root=bundle.y_root,
         class_names=list(bundle.class_names),
+        X_root_proposed=getattr(bundle, "X_root_proposed", None),
+        y_root_proposed=getattr(bundle, "y_root_proposed", None),
     )
 
 
@@ -126,6 +130,12 @@ def run_federated(
     else:
         root_steps = int(f_cfg["root_steps"])
 
+    # [NOT IN README] the proposed method may use a larger root set (data.root_size_proposed);
+    # FLTrust keeps the README-size root set, which is a subset of it.
+    X_root, y_root = data.X_root, data.y_root
+    if cfg["aggregator"]["name"] == "proposed" and data.X_root_proposed is not None:
+        X_root, y_root = data.X_root_proposed, data.y_root_proposed
+
     history = []
     for rnd in range(1, rounds + 1):
         # --- ABAC admission (before training)
@@ -157,7 +167,7 @@ def run_federated(
         def root_update(_w=global_w, _rnd=rnd) -> torch.Tensor:
             if "g0" not in root_cache:
                 root_cache["g0"] = client_update(
-                    model, _w, data.X_root, data.y_root, t_cfg, data.n_classes,
+                    model, _w, X_root, y_root, t_cfg, data.n_classes,
                     _client_seed(seed, _rnd, 10_000), steps=root_steps,
                     batch_size=f_cfg["root_batch_size"])
             return root_cache["g0"]

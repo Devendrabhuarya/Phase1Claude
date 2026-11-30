@@ -4,13 +4,17 @@
     python experiments/stage10_grid.py --list --grid all               # show the runs, no training
     python experiments/stage10_grid.py --grid main                     # priority 1 (Colab)
     python experiments/stage10_grid.py --grid main --max-runs 20       # a slice; re-run to continue
-    python experiments/stage10_grid.py --grid all                      # main, concentrated, ablation, alpha01
+    python experiments/stage10_grid.py --grid mini                     # fast V5 tuning (27 runs, grid_mini/)
+    python experiments/stage10_grid.py --grid mini --redo proposed:V5  # re-run V5 only after a change
+    python experiments/stage10_grid.py --grid all                      # main, concentrated, alpha01
     python experiments/stage10_grid.py --report-only                   # tables + plots of finished runs
 
 Results: <results_dir>/grid/runs/<run_id>/{config.yaml, rounds.csv, summary.json}
          <results_dir>/grid/report/*.csv and report/plots/*.png
 Finished runs (summary.json present) are skipped, so the same command continues an
-interrupted grid. ``--synthetic`` writes to <results_dir>/grid_synthetic instead.
+interrupted grid. ``--synthetic`` writes to <results_dir>/grid_synthetic instead;
+``--grid mini`` writes to <results_dir>/grid_mini (kept apart from the full grid,
+so tuning runs never get mixed into the final tables).
 """
 
 from __future__ import annotations
@@ -36,6 +40,8 @@ def main(argv=None) -> dict:
     ap.add_argument("--seeds", type=int, help="override the number of seeds")
     ap.add_argument("--max-runs", type=int, help="run at most N new runs, then report")
     ap.add_argument("--results-dir", help="override paths.results_dir")
+    ap.add_argument("--redo", nargs="+", default=[], metavar="METHOD",
+                    help="re-run finished runs of these methods (e.g. proposed:V5)")
     ap.add_argument("--list", action="store_true", help="print the grid and exit")
     ap.add_argument("--report-only", action="store_true")
     ap.add_argument("--no-report", action="store_true")
@@ -46,9 +52,11 @@ def main(argv=None) -> dict:
         cfg["paths"]["results_dir"] = args.results_dir
     if args.synthetic:
         cfg["paths"]["results_dir"] = str(Path(cfg["paths"]["results_dir"]) / "grid_synthetic")
+    if args.grid == ["mini"]:
+        cfg["paths"]["results_dir"] = str(Path(cfg["paths"]["results_dir"]) / "grid_mini")
     rounds = args.rounds
-    if rounds is None and args.grid == ["smoke"]:
-        rounds = cfg["experiment"]["smoke"]["rounds"]
+    if rounds is None and args.grid in (["smoke"], ["mini"]):
+        rounds = cfg["experiment"][args.grid[0]]["rounds"]
     specs = build_grid(cfg, args.grid, n_seeds=args.seeds)
 
     if args.list:
@@ -60,7 +68,8 @@ def main(argv=None) -> dict:
 
     out = {}
     if not args.report_only:
-        out["run"] = run_grid(cfg, specs, synthetic=args.synthetic, rounds=rounds, max_runs=args.max_runs)
+        out["run"] = run_grid(cfg, specs, synthetic=args.synthetic, rounds=rounds,
+                              max_runs=args.max_runs, redo=args.redo)
         print(f"grid: {out['run']}")
     if not args.no_report:
         gd = grid_dir(cfg)

@@ -20,6 +20,12 @@ paths:
 data:
   test_fraction: 0.2             # global stratified test set
   root_size: 500                 # server-only root dataset (FLTrust)
+  # [NOT IN README] larger root set for the PROPOSED method only (500 README rows + 1500
+  # more, stratified; the extra rows leave the client pool for every method, so all
+  # methods train on the same client data). 500 rows gave a noisy g0 on CICIoT2023,
+  # which made trust scores and the cohort root-alignment check jump round to round.
+  # null = proposed uses the same 500 rows as FLTrust.
+  root_size_proposed: 2000
   client_val_fraction: 0.1       # [NOT IN README] local train/val split per client
   chunk_size: 100000             # rows per CSV chunk (memory-safe reading)
   drop_duplicates: true
@@ -126,7 +132,11 @@ reputation:
   initial: 0.5
   threshold: 0.3                 # tau (same as abac.reputation_threshold)
   quarantine_rounds: 5
-  probation_value: 0.3           # reset to tau after quarantine
+  # [NOT IN README] README: reset to tau (0.3) after quarantine. On CICIoT2023 that sent
+  # released honest clients straight back into quarantine after one weak round.
+  # Now: released at the initial value 0.5 and held >= tau for grace_rounds rounds.
+  probation_value: 0.5
+  grace_rounds: 3
   # [NOT IN README] at most this fraction of clients quarantined at once (null = no cap).
   # 0.4 = the largest attacker fraction studied. On CICIoT2023 without a cap, honest
   # clients were quarantined in waves and 5 of 40 rounds had NO participants.
@@ -137,7 +147,14 @@ reputation:
   # raw quarantines many honest non-IID clients, but on synthetic data (lr 0.05, 40 rounds)
   # relative was not better overall (worse F1 under label_flip/gaussian, better under alie).
   # Kept as an option to compare on the real data.
-  score_mode: raw
+  # Stage 11: switched to relative on the real data (raw kept honest clients near r = 0.24).
+  score_mode: relative
+
+# [NOT IN README] proposed-only stabiliser
+proposed:
+  # none = README (zero update when every cohort is dropped -> model frozen that round)
+  # root_update = apply the server's root update g0 instead; no reputation update that round
+  fallback: root_update
 
 # ---------------------------------------------------------------- 6.8
 ledger:
@@ -177,19 +194,30 @@ experiment:                      # 7.3 experiment grid (Stage 10 runner)
   alphas: [0.5, 0.1]
   baselines: [fedavg, median, trimmed_mean, krum, multikrum, fltrust]
   proposed: "proposed:V5"        # full method, run in every block
-  ablation_variants: [V1, V2, V3, V4, V5]
+  ablation_variants: [V1, V2, V3, V4, V5]   # "ablation" block: only when asked for explicitly
   # 7.3 priority order (N-BaIoT step dropped). Blocks:
   #   main         = baselines + proposed, alpha 0.5, spread, all attacks x fractions
   #   concentrated = same, concentrated placement (clean runs shared with main)
-  #   ablation     = V1..V5, alpha 0.5, spread, all attacks x fractions
   #   alpha01      = baselines + proposed, alpha 0.1, spread
-  priority: [main, concentrated, ablation, alpha01]
+  # Stage 11: ablation (V1..V4) removed from "all" -- only V5 is run (saves ~300 runs).
+  # It can still be run explicitly with --grid ablation.
+  priority: [main, concentrated, alpha01]
   # [NOT IN README] headline metrics = mean over the last N evaluated rounds (real-data
   # curves oscillate round to round); the last-round value is stored too.
   final_window: 5
   ci_level: 0.95                 # mean ± 95 % CI over seeds (Student t)
   curve_fraction: 0.2            # malicious fraction shown in the per-round curve plots
   save_ledger: false             # true = write each proposed run's ledger .jsonl (Drive space)
+  # Mini grid (Stage 11): fast tuning of V5 against two reference baselines.
+  # Written to <results_dir>/grid_mini, separate from the full grid.
+  mini:
+    methods: [fedavg, fltrust, "proposed:V5"]
+    attacks: [sign_flip, label_flip, alie, minmax]
+    malicious_fractions: [0.0, 0.2, 0.4]
+    placements: [spread]
+    alphas: [0.5]
+    n_seeds: 1
+    rounds: null                 # null = fl.rounds
   # Smoke grid: tiny end-to-end check of the runner, tables and plots (synthetic data).
   smoke:
     methods: [fedavg, median, "proposed:V5"]

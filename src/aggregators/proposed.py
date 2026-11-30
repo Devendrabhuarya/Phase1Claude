@@ -205,9 +205,17 @@ class Proposed(Aggregator):
             weights = {k: float(wk) for k, wk in zip(survivors, w)}
         else:
             new_update, weights = torch.zeros_like(global_weights), {}
+            # [NOT IN README] every cohort dropped: step along the server's root update g0
+            # instead of freezing the model, and give no reputation evidence this round
+            # (relative scores would be 0 for everyone and punish honest clients too).
+            if self.cfg.get("proposed", {}).get("fallback", "none") == "root_update":
+                new_update = g0.clone()
+                info["fallback"] = "root_update"
 
         mode = self.cfg.get("reputation", {}).get("score_mode", "raw")
-        if mode != "raw":
+        if info.get("fallback"):
+            scores = {}
+        elif mode != "raw":
             all_ts, _ = fltrust_scores(updates, g0)
             scores = reputation_scores(
                 scores, all_ts={ids[i]: float(all_ts[i]) for i in range(n)},
