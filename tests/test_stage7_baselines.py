@@ -120,6 +120,10 @@ def test_robust_rules_beat_fedavg_under_scaling(cfg, name):
     """Scaling attack (20 % spread) ruins FedAvg; each robust rule stays far better."""
     data, _, _ = build_fl_data(cfg, synthetic=True, verbose=False)
     cfg["attacks"].update(type="scaling", malicious_fraction=0.2, placement="spread")
+    # Trimmed mean is only guaranteed robust when it trims at least the attacker fraction
+    # per side; the grid's beta 0.1 lets 2 of the 4 scaled updates through (it passed here
+    # before by luck of the synthetic data). The grid setting itself is unchanged.
+    cfg["aggregator"]["trimmed_mean_beta"] = 0.2
     attack, _ = attack_from_config(cfg, data.client_groups, data.benign_id)
     fedavg = run_federated(data, cfg, get_aggregator("fedavg", cfg), attack=attack,
                            rounds=6, verbose=False)["final"]

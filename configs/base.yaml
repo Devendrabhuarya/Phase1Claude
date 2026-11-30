@@ -35,8 +35,9 @@ data:
   shortcut_features: [Time_To_Live, IAT]   # 5.1 shortcut-feature check
   drop_shortcut_features: false  # set true if the Stage-5 check says so
   # [NOT IN README] fixed transform before imputation/scaling: none | signed_log1p
-  # (chosen with experiments/stage11_sweep.py; applies to every method)
-  feature_transform: none
+  # Stage 11 sweep (centralized, real data): +log1p raised acc 0.711 -> 0.743, F1 0.652 -> 0.682
+  # (balanced weights); applies to every method.
+  feature_transform: signed_log1p
 
 shortcut_check:                  # 5.1 centralized 39- vs 37-feature comparison (Stage 5)
   epochs: 10                     # [NOT IN README] centralized training epochs
@@ -63,8 +64,10 @@ training:
   loss: cross_entropy
   class_weighted: true
   # [NOT IN README] balanced (n / (k n_c)) | sqrt (milder) | none
-  # (chosen with experiments/stage11_sweep.py; applies to every method)
-  class_weight_mode: balanced
+  # Stage 11 sweep (centralized, real data, with log1p): balanced acc 0.743 / F1 0.682 (Benign
+  # recall 0.74), sqrt 0.793 / 0.714 (Benign 0.88), none 0.797 / 0.697. sqrt = best F1; applies
+  # to every method. [256, 128] was no better (0.791 / 0.715) and 2x slower -> sizes kept.
+  class_weight_mode: sqrt
   class_weight_max: 10.0         # [NOT IN README] cap on balanced class weights (rare local classes)
   optimizer: sgd
   # README 6.1 says 0.01. Changed to 0.05 [NOT IN README] for every method: on synthetic
