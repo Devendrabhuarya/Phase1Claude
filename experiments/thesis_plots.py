@@ -163,7 +163,8 @@ def fig_fraction(s, task, out):
     axes[0].set_ylabel("macro-F1")
     handles = [plt.Line2D([], [], color=STYLE[m]["color"], ls=STYLE[m]["ls"], lw=STYLE[m]["lw"],
                           marker=STYLE[m]["marker"], label=STYLE[m]["label"]) for m in ORDER]
-    fig.legend(handles=handles, ncol=5, loc="lower center", bbox_to_anchor=(0.5, -0.06))
+    fig.legend(handles=handles, ncol=len(handles), loc="upper center", bbox_to_anchor=(0.5, 0.0),
+               fontsize=9.5)
     fig.suptitle("As attackers increase, RTA stays flat while FedAvg and the distance-based "
                  "rules fall", x=0.01, ha="left", fontsize=12, fontweight="bold")
     fig.tight_layout()
@@ -194,7 +195,8 @@ def fig_rounds(df, task, out):
             ends[k][0] = max(ends[k][0], ends[k - 1][0] + 0.045)
         last = int(h["round"].max())
         for yv, lab, col in ends:
-            ax.text(last + 0.3, yv, lab, va="center", fontsize=8.5, color=INK)
+            ax.text(last + 0.3, yv, lab, va="center", fontsize=8.5, color=INK,
+                    bbox=dict(facecolor="white", edgecolor="none", pad=0.6))
         if not np.isnan(cen):
             ax.axhline(cen, color=INK, ls="--", lw=1)
             ax.text(1, cen + 0.015, f"centralized {cen:.2f}", fontsize=8.5)
