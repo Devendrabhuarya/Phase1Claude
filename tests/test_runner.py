@@ -22,3 +22,11 @@ def test_smoke_grid_resumes(tmp_path):
     assert Path(out["report"]).is_file()
     main(["--grid", "smoke", "--synthetic", "--results-dir", str(tmp_path)])   # all skipped
     assert len(list(runs_dir.glob("*/summary.json"))) == n
+
+
+def test_ci_needs_three_seeds():
+    import math
+    import pandas as pd
+    from src.report import ci95
+    assert math.isnan(ci95(pd.Series([0.4, 0.5])))
+    assert ci95(pd.Series([0.4, 0.5, 0.6])) > 0

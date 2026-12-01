@@ -26,9 +26,13 @@ def collect(runs_dir: Path) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+MIN_SEEDS_FOR_CI = 3
+
+
 def ci95(x: pd.Series) -> float:
+    """Student-t 95 % CI half-width; NaN below 3 seeds (with 2 seeds t = 12.7, meaningless)."""
     x = x.dropna()
-    if len(x) < 2:
+    if len(x) < MIN_SEEDS_FOR_CI:
         return float("nan")
     return float(stats.t.ppf(0.975, len(x) - 1) * x.std(ddof=1) / np.sqrt(len(x)))
 
@@ -143,7 +147,8 @@ def write_report(runs_dir: Path, out_dir: Path) -> Path:
     agg = aggregate(df)
     agg.to_csv(out_dir / "summary.csv", index=False)
     lines = ["# FL-IDS results", "",
-             "Mean ± 95 % CI over seeds; FL metrics = mean of the last 5 rounds.", ""]
+             "Mean over seeds; ± 95 % CI shown only where 3 seeds exist. "
+             "FL metrics = mean of the last 5 rounds.", ""]
     for task in sorted(agg.task.unique()):
         for metric in [m for m in TABLES if f"{m}_mean" in agg]:
             t = pivot(agg, task, metric)
