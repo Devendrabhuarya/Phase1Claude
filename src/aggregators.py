@@ -34,7 +34,7 @@ import math
 
 import torch
 
-METHODS = ("fedavg", "trimmed_mean", "multikrum", "fltrust", "proposed", "proposed_norep")
+METHODS = ("fedavg", "trimmed_mean", "multikrum", "fltrust", "proposed", "proposed_norep", "v5")
 
 
 class Aggregator:
@@ -163,6 +163,9 @@ def build_aggregator(name: str, cfg: dict, n_clients: int) -> Aggregator:
              "fltrust": FLTrust, "proposed": Proposed}
     if name == "proposed_norep":
         return Proposed(cfg, n_clients, reputation=False)
+    if name == "v5":
+        from src.v5 import V5                      # earlier method, kept separate from RTA
+        return V5(cfg, n_clients)
     if name not in table:
         raise ValueError(f"unknown method '{name}'. Choose from {METHODS}")
     return table[name](cfg, n_clients)

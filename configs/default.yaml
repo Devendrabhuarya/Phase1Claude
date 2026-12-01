@@ -88,6 +88,24 @@ proposed:                      # RTA, see src/aggregators.py
   release_value: 0.5
   max_quarantine_fraction: 0.45
 
+v5:                            # earlier proposed method (Phase1Claude stage 11), see src/v5.py
+  min_firmware: "2.0.0"
+  registered_firmware: ["2.0.0", "2.1.0", "2.3.1"]
+  stale_firmware: "1.4.0"
+  freshness_window: 3
+  n_intruders: 4               # unauthorized join attempts injected per round
+  k_candidates: [2, 3]
+  min_cohort_size: 6
+  cohort_weight_cap: 0.5
+  mk_dropped_factor: 0.5
+  rep_beta: 0.8
+  rep_init: 0.5
+  rep_threshold: 0.3
+  quarantine_rounds: 5
+  release_value: 0.5
+  grace_rounds: 3
+  max_quarantine_fraction: 0.4
+
 experiment:
   n_seeds: 3                   # seed k uses seed + k
   methods: [fedavg, trimmed_mean, multikrum, fltrust, proposed]
@@ -100,5 +118,7 @@ experiment:
     quick:  {task: multiclass, n_seeds: 1, rounds: 20, methods: [fedavg, fltrust, proposed],
              fractions: [0.4]}
     ablation: {task: multiclass, methods: [proposed, proposed_norep]}
+    v5:     {task: multiclass, methods: [v5], fractions: [0.4]}          # 3 seeds, clean + 40 %
+    v5_20:  {task: multiclass, n_seeds: 1, methods: [v5], fractions: [0.2]}
     smoke:  {task: multiclass, n_seeds: 1, rounds: 3, methods: [fedavg, fltrust, proposed],
              attacks: [sign_flip, label_flip], fractions: [0.4]}

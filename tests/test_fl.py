@@ -113,3 +113,26 @@ def test_metrics_perfect_and_binary():
     pb = np.array([[.9, .1], [.2, .8], [.4, .6], [.7, .3]])
     mb = metrics(yb, pb, ["Benign", "Attack"])
     assert mb["roc_auc"] == 1.0 and mb["false_alarm_rate"] == 0 and mb["detection_rate"] == 1
+
+
+def test_v5_components():
+    from src.v5 import Ledger, capped_weights, form_cohorts, merkle_root
+    g = torch.Generator().manual_seed(0)
+    feats = torch.cat([torch.eye(30)[k] * 5 + 0.1 * torch.randn(n, 30, generator=g)
+                       for k, n in enumerate((7, 7, 6))])
+    lab = form_cohorts(feats, [2, 3], 6)
+    assert len(set(lab.tolist())) == 3                         # recovers the 3 groups
+    assert np.allclose(capped_weights(np.array([8.0, 1, 1]), 0.5), [0.5, 0.25, 0.25])
+    led = Ledger()
+    for r in range(3):
+        led.append({"round": r, "root": merkle_root(["a", "b", "c"])})
+    assert led.verify()
+    led.blocks[1]["body"] = led.blocks[1]["body"].replace('"round": 1', '"round": 9')
+    assert not led.verify()                                    # tampering detected
+
+
+def test_v5_end_to_end(cfg, setup):
+    data, part = setup
+    s = run_federated(data, part, cfg, "v5", "sign_flip", 0.4, rounds=8)["summary"]
+    assert s["abac_block_rate"] == 1.0 and s["ledger_valid"] is True
+    assert s["attackers_excluded"] > 0.5

@@ -32,8 +32,9 @@ STYLE = {
     "fltrust":      dict(label="FLTrust", color="#00b894", marker="^", ls="-", lw=1.6),
     "trimmed_mean": dict(label="Trimmed Mean", color="#6b6b6b", marker="D", ls="--", lw=1.4),
     "multikrum":    dict(label="Multi-Krum", color="#9c9c9c", marker="v", ls=":", lw=1.6),
+    "v5":           dict(label="V5 (earlier)", color="#6a4ce2", marker="P", ls="-.", lw=1.6),
 }
-ORDER = ["proposed", "fedavg", "fltrust", "trimmed_mean", "multikrum"]
+ORDER = ["proposed", "v5", "fedavg", "fltrust", "trimmed_mean", "multikrum"]
 ATTACKS = [("sign_flip", "Sign flip"), ("label_flip", "Label flip"), ("alie", "ALIE"),
            ("minmax", "Min-Max")]
 INK, MUTE, GRID = "#191919", "#666666", "#e6e6e6"
@@ -72,14 +73,15 @@ def fig_bars(s, task, out, name, title):
     """Small multiples: one panel per setting, horizontal bars per method."""
     settings = [("none", 0.0, "No attack")] + [(a, 0.4, f"{t} (40 %)") for a, t in ATTACKS]
     cen = get(s, task, "centralized")
-    fig, axes = plt.subplots(1, 5, figsize=(13, 3.3), sharey=True, sharex=True)
+    order = [m for m in ORDER if ((s.task == task) & (s.method == m)).any()]
+    fig, axes = plt.subplots(1, 5, figsize=(13, 0.6 * len(order) + 0.3), sharey=True, sharex=True)
     for ax, (att, frac, label) in zip(axes, settings):
         ys, vals = [], []
-        for i, m in enumerate(ORDER):
+        for i, m in enumerate(order):
             r = get(s, task, m, att, frac)
             if r is None:
                 continue
-            y = len(ORDER) - 1 - i
+            y = len(order) - 1 - i
             st = STYLE[m]
             col = st["color"] if m == "proposed" else "#c9c9c9"
             ax.barh(y, r.f1, height=0.62, color=col, edgecolor="white", linewidth=2)
@@ -96,8 +98,8 @@ def fig_bars(s, task, out, name, title):
         ax.set_xlim(0, 1.0)
         ax.set_xticks([0, 0.25, 0.5, 0.75, 1.0])
         ax.grid(axis="y", visible=False)
-    axes[0].set_yticks(range(len(ORDER)))
-    axes[0].set_yticklabels([STYLE[m]["label"] for m in reversed(ORDER)])
+    axes[0].set_yticks(range(len(order)))
+    axes[0].set_yticklabels([STYLE[m]["label"] for m in reversed(order)])
     for ax in axes:
         ax.set_xlabel("macro-F1")
     note = (f"Dashed line = centralized upper bound ({cen.f1:.2f}). " if cen is not None else "")

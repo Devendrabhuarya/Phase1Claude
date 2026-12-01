@@ -45,6 +45,8 @@ def run_federated(data: Data, part: Partition, cfg: dict, method: str, attack: s
     torch.manual_seed(seed)
     model = build_model(data.n_features, data.n_classes, cfg)
     w = get_weights(model)
+    n_last = sum(p.numel() for p in list(model.parameters())[-2:])   # last layer weight + bias
+    final_layer = slice(len(w) - n_last, len(w))
     agg = build_aggregator(method, cfg, n)
     history = []
     for rnd in range(1, rounds + 1):
@@ -71,7 +73,8 @@ def run_federated(data: Data, part: Partition, cfg: dict, method: str, attack: s
                     root["g0"] = get_weights(model) - _w
                 return root["g0"]
 
-            ctx = {"round": rnd, "n_samples": sizes[active], "root_update": root_update}
+            ctx = {"round": rnd, "n_samples": sizes[active], "root_update": root_update,
+                   "final_layer": final_layer}
             update, info = agg.aggregate(U, active, ctx)
             w = w + update
         else:
@@ -88,8 +91,10 @@ def run_federated(data: Data, part: Partition, cfg: dict, method: str, attack: s
         if verbose:
             print(f"round {rnd:3d}  acc={row['accuracy']:.4f}  F1={row['macro_f1']:.4f}  "
                   f"active={len(active)}  ({t_clients:.1f}s)", flush=True)
-    return {"history": history, "malicious": malicious,
-            "summary": summarize(history, cfg["fl"]["final_window"])}
+    summary = summarize(history, cfg["fl"]["final_window"])
+    if hasattr(agg, "summary"):                    # method-specific extras (V5: ABAC, ledger)
+        summary.update(agg.summary())
+    return {"history": history, "malicious": malicious, "summary": summary}
 
 
 def summarize(history: list, window: int) -> dict:
