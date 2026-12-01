@@ -10,8 +10,8 @@ import torch
 from src.aggregators import build_aggregator
 from src.attacks import poison_data, poison_updates, select_malicious
 from src.data import Data
-from src.model import build_model, get_weights, metrics, predict, set_weights, steps_per_round, \
-    train_local
+from src.model import (build_model, get_weights, metrics, predict_proba, set_weights,
+                       steps_per_round, train_local)
 from src.partition import Partition
 from src.utils import make_rng
 
@@ -20,10 +20,10 @@ def _seed(seed: int, *parts: int) -> int:
     return int(make_rng(seed, *parts).integers(2**31 - 1))
 
 
-def evaluate(model, w, data: Data, cfg: dict) -> dict:
+def evaluate(model, w, data: Data, cfg: dict, full: bool = True) -> dict:
     set_weights(model, w)
-    return metrics(data.y_test, predict(model, data.X_test, cfg["fl"]["eval_batch_size"]),
-                   data.class_names)
+    return metrics(data.y_test, predict_proba(model, data.X_test, cfg["fl"]["eval_batch_size"]),
+                   data.class_names, full=full)
 
 
 def run_federated(data: Data, part: Partition, cfg: dict, method: str, attack: str = "none",
@@ -78,7 +78,8 @@ def run_federated(data: Data, part: Partition, cfg: dict, method: str, attack: s
             info = {"selected": []}
         row = {"round": rnd, "n_active": len(active), "time_clients_s": t_clients,
                "time_server_s": time.perf_counter() - t1}
-        row.update(evaluate(model, w, data, cfg))
+        # probability metrics (AUC, log loss, ...) only where the headline mean is taken
+        row.update(evaluate(model, w, data, cfg, full=rnd > rounds - cfg["fl"]["final_window"]))
         if mal:
             row["attackers_excluded"] = len(excluded & mal) / len(mal)
         honest = n - len(mal)
@@ -94,9 +95,10 @@ def run_federated(data: Data, part: Partition, cfg: dict, method: str, attack: s
 def summarize(history: list, window: int) -> dict:
     """Headline = mean of the last ``window`` rounds (curves oscillate round to round)."""
     tail = history[-window:]
-    keys = [k for k in history[-1] if k in ("accuracy", "macro_f1", "mcc", "attack_as_benign")
-            or k.startswith("recall_")]
-    out = {k: float(np.mean([h[k] for h in tail])) for k in keys}
+    skip = {"round", "n_active", "time_clients_s", "time_server_s", "attackers_excluded",
+            "honest_excluded"}
+    keys = [k for k in history[-1] if k not in skip]
+    out = {k: float(np.mean([h[k] for h in tail if k in h])) for k in keys}
     out["accuracy_last"] = history[-1]["accuracy"]
     out["macro_f1_last"] = history[-1]["macro_f1"]
     if "attackers_excluded" in history[-1]:
@@ -114,7 +116,7 @@ def run_centralized(data: Data, cfg: dict, seed: int, epochs: int) -> dict:
     model = build_model(data.n_features, data.n_classes, cfg)
     t0 = time.perf_counter()
     train_local(model, data.X_pool, data.y_pool, data.n_classes, cfg, seed, epochs=epochs)
-    out = metrics(data.y_test, predict(model, data.X_test, cfg["fl"]["eval_batch_size"]),
+    out = metrics(data.y_test, predict_proba(model, data.X_test, cfg["fl"]["eval_batch_size"]),
                   data.class_names)
     out["time_s"] = time.perf_counter() - t0
     return out

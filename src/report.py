@@ -10,8 +10,13 @@ from scipy import stats
 
 from src.utils import load_json
 
-METRICS = ["accuracy", "macro_f1", "mcc", "attack_as_benign", "attackers_excluded",
+METRICS = ["accuracy", "balanced_accuracy", "precision_macro", "recall_macro", "macro_f1",
+           "weighted_f1", "mcc", "kappa", "roc_auc", "pr_auc", "log_loss", "brier", "rmse_prob",
+           "detection_rate", "false_alarm_rate", "attack_as_benign", "attackers_excluded",
            "honest_excluded", "time_per_round_s"]
+#: metrics with their own table in report.md (all of METRICS are in summary.csv)
+TABLES = ["macro_f1", "accuracy", "precision_macro", "recall_macro", "roc_auc", "mcc",
+          "false_alarm_rate", "rmse_prob"]
 ORDER = ["centralized", "fedavg", "trimmed_mean", "multikrum", "fltrust", "proposed_norep",
          "proposed"]
 
@@ -77,6 +82,9 @@ def overview(agg: pd.DataFrame, task: str) -> pd.DataFrame:
                      "attacked_mean_f1": att.macro_f1_mean.mean(),
                      "attacked_worst_f1": att.macro_f1_mean.min(),
                      "attacked_mean_acc": att.accuracy_mean.mean(),
+                     "attacked_mean_auc": att.get("roc_auc_mean", pd.Series(dtype=float)).mean(),
+                     "attacked_mean_false_alarm": att.get("false_alarm_rate_mean",
+                                                          pd.Series(dtype=float)).mean(),
                      "attackers_excluded": att.get("attackers_excluded_mean", pd.Series(dtype=float)).mean(),
                      "honest_excluded": g.get("honest_excluded_mean", pd.Series(dtype=float)).mean(),
                      "time_per_round_s": g.time_per_round_s_mean.mean()})
@@ -137,7 +145,7 @@ def write_report(runs_dir: Path, out_dir: Path) -> Path:
     lines = ["# FL-IDS results", "",
              "Mean ± 95 % CI over seeds; FL metrics = mean of the last 5 rounds.", ""]
     for task in sorted(agg.task.unique()):
-        for metric in ("macro_f1", "accuracy", "mcc"):
+        for metric in [m for m in TABLES if f"{m}_mean" in agg]:
             t = pivot(agg, task, metric)
             t.to_csv(out_dir / f"table_{task}_{metric}.csv")
             lines += [f"## {task}: {metric}", "", to_markdown(t), ""]

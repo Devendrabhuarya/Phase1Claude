@@ -97,3 +97,19 @@ def test_end_to_end(cfg, setup):
     assert rta["attackers_excluded"] >= 0.75
     assert clean["honest_excluded"] < 0.1
     assert run_centralized(data, cfg, 42, epochs=2)["accuracy"] > 0.8
+
+
+def test_metrics_perfect_and_binary():
+    from src.model import metrics
+    y = np.array([0, 1, 2, 2, 0, 1])
+    m = metrics(y, np.eye(3)[y], ["Benign", "A", "B"])
+    for k in ("accuracy", "precision_macro", "recall_macro", "macro_f1", "roc_auc", "pr_auc",
+              "mcc", "kappa", "detection_rate"):
+        assert m[k] == pytest.approx(1.0), k
+    assert m["false_alarm_rate"] == 0 and m["rmse_prob"] == pytest.approx(0, abs=1e-9)
+    uniform = metrics(y, np.full((6, 3), 1 / 3), ["Benign", "A", "B"])
+    assert uniform["roc_auc"] == pytest.approx(0.5)
+    yb = np.array([0, 1, 1, 0])
+    pb = np.array([[.9, .1], [.2, .8], [.4, .6], [.7, .3]])
+    mb = metrics(yb, pb, ["Benign", "Attack"])
+    assert mb["roc_auc"] == 1.0 and mb["false_alarm_rate"] == 0 and mb["detection_rate"] == 1

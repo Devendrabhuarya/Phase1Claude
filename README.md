@@ -18,9 +18,16 @@ standard defences and with a centralized upper bound.
 Attacks (malicious fraction 0.2 and 0.4, spread over the zones): **sign flip**,
 **label flip** (attack → Benign), **ALIE** (Baruch et al., 2019), **Min-Max**
 (Shejwalkar & Houmansadr, NDSS 2021). Tasks: **8-class** (main) and **binary**
-Benign vs Attack. Metrics: accuracy, macro-F1, MCC, per-class recall, share of
-attacks classified as Benign, share of attackers / honest clients excluded,
-time per round. FL metrics are the mean of the last 5 rounds; tables give the
+Benign vs Attack.
+
+**Metrics** (all in `report/summary.csv`; the starred ones get their own table):
+accuracy*, balanced accuracy, macro precision*, macro recall*, macro-F1*,
+weighted F1, MCC*, Cohen's kappa, ROC-AUC* (macro one-vs-rest; binary: Attack
+class), PR-AUC, log loss, Brier score, probability RMSE*, detection rate,
+false-alarm rate*, attacks classified as Benign, per-class precision / recall /
+F1, share of attackers / honest clients excluded, time per round.
+R² and RMSE on class labels are not used: classes are categories, not numbers,
+so the probability-based Brier score and probability RMSE are reported instead. FL metrics are the mean of the last 5 rounds; tables give the
 mean ± 95 % CI over 3 seeds.
 
 ## Proposed method: RTA

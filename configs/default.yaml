@@ -9,7 +9,7 @@ paths:
   data_dir: /content/drive/MyDrive/CICIoT2023
   file_pattern: "Merged*.csv"
   cache_dir: /content/drive/MyDrive/fl-ids-results/cache     # class-capped sample (.npz)
-  results_dir: /content/drive/MyDrive/fl-ids-results/v2
+  results_dir: /content/drive/MyDrive/fl-ids-results/v2.1   # v2.1 = full metric set
 
 data:
   label_column: Label

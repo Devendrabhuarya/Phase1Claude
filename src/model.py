@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import numpy as np
 import torch
-from sklearn.metrics import accuracy_score, f1_score, matthews_corrcoef, recall_score
+from sklearn.metrics import (accuracy_score, average_precision_score, balanced_accuracy_score,
+                             cohen_kappa_score, f1_score, log_loss, matthews_corrcoef,
+                             precision_recall_fscore_support, roc_auc_score)
 from torch import nn
 from torch.nn.utils import parameters_to_vector, vector_to_parameters
 
@@ -76,21 +78,59 @@ def steps_per_round(n: int, cfg: dict) -> int:
 
 
 @torch.no_grad()
-def predict(model: nn.Module, X: np.ndarray, batch: int = 8192) -> np.ndarray:
+def predict_proba(model: nn.Module, X: np.ndarray, batch: int = 8192) -> np.ndarray:
+    """Class probabilities (softmax), evaluation mode (no dropout)."""
     model.eval()
     Xt = torch.as_tensor(X, dtype=torch.float32)
-    return torch.cat([model(Xt[i:i + batch]).argmax(1) for i in range(0, len(Xt), batch)]).numpy()
+    out = [torch.softmax(model(Xt[i:i + batch]), dim=1) for i in range(0, len(Xt), batch)]
+    p = torch.cat(out).double().numpy()
+    return p / p.sum(axis=1, keepdims=True)
 
 
-def metrics(y_true: np.ndarray, y_pred: np.ndarray, class_names, benign_id: int = 0) -> dict:
-    """Accuracy, macro-F1, MCC, per-class recall and the attack->Benign miss rate."""
-    labels = list(range(len(class_names)))
-    rec = recall_score(y_true, y_pred, labels=labels, average=None, zero_division=0)
-    attack = y_true != benign_id
-    out = {"accuracy": float(accuracy_score(y_true, y_pred)),
-           "macro_f1": float(f1_score(y_true, y_pred, labels=labels, average="macro",
+def metrics(y_true: np.ndarray, proba: np.ndarray, class_names, benign_id: int = 0,
+            full: bool = True) -> dict:
+    """Detection metrics from predicted probabilities.
+
+    Always: accuracy, balanced accuracy, macro precision / recall / F1, weighted F1,
+    MCC, Cohen's kappa, detection rate (attacks flagged as any attack), false-alarm
+    rate (Benign flagged as attack), attacks classified as Benign, per-class
+    precision / recall / F1.
+    ``full`` adds the probability-based metrics (slower): ROC-AUC (macro one-vs-rest;
+    binary: AUC of the Attack class), PR-AUC (macro average precision), log loss,
+    Brier score and probability RMSE = sqrt(mean (p - one_hot)^2).
+    """
+    k = len(class_names)
+    labels = list(range(k))
+    y_pred = proba.argmax(1)
+    p, r, f, _ = precision_recall_fscore_support(y_true, y_pred, labels=labels, zero_division=0)
+    attack, benign = y_true != benign_id, y_true == benign_id
+    out = {
+        "accuracy": float(accuracy_score(y_true, y_pred)),
+        "balanced_accuracy": float(balanced_accuracy_score(y_true, y_pred)),
+        "precision_macro": float(p.mean()),
+        "recall_macro": float(r.mean()),
+        "macro_f1": float(f.mean()),
+        "weighted_f1": float(f1_score(y_true, y_pred, labels=labels, average="weighted",
                                       zero_division=0)),
-           "mcc": float(matthews_corrcoef(y_true, y_pred)),
-           "attack_as_benign": float((y_pred[attack] == benign_id).mean()) if attack.any() else 0.0}
-    out.update({f"recall_{c}": float(r) for c, r in zip(class_names, rec)})
+        "mcc": float(matthews_corrcoef(y_true, y_pred)),
+        "kappa": float(cohen_kappa_score(y_true, y_pred)),
+        "detection_rate": float((y_pred[attack] != benign_id).mean()) if attack.any() else np.nan,
+        "false_alarm_rate": float((y_pred[benign] != benign_id).mean()) if benign.any() else np.nan,
+        "attack_as_benign": float((y_pred[attack] == benign_id).mean()) if attack.any() else 0.0,
+    }
+    for c, pc, rc, fc in zip(class_names, p, r, f):
+        out.update({f"precision_{c}": float(pc), f"recall_{c}": float(rc), f"f1_{c}": float(fc)})
+    if full:
+        onehot = np.eye(k)[y_true]
+        try:
+            out["roc_auc"] = float(roc_auc_score(y_true, proba[:, 1]) if k == 2 else
+                                   roc_auc_score(y_true, proba, multi_class="ovr", average="macro",
+                                                 labels=labels))
+            out["pr_auc"] = float(average_precision_score(onehot, proba, average="macro"))
+        except ValueError:                                   # a class missing from y_true
+            out["roc_auc"] = out["pr_auc"] = float("nan")
+        out["log_loss"] = float(log_loss(y_true, np.clip(proba, 1e-12, 1), labels=labels))
+        sq = (proba - onehot) ** 2
+        out["brier"] = float(sq.sum(1).mean())
+        out["rmse_prob"] = float(np.sqrt(sq.mean()))
     return out
