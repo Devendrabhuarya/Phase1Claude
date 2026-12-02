@@ -33,8 +33,10 @@ STYLE = {
     "trimmed_mean": dict(label="Trimmed Mean", color="#6b6b6b", marker="D", ls="--", lw=1.4),
     "multikrum":    dict(label="Multi-Krum", color="#9c9c9c", marker="v", ls=":", lw=1.6),
     "v5":           dict(label="V5 (earlier)", color="#6a4ce2", marker="P", ls="-.", lw=1.6),
+    "proposed_cw":  dict(label="CW-RTA (new)", color="#d6336c", marker="*", ls="-", lw=2.4),
 }
-ORDER = ["proposed", "v5", "fedavg", "fltrust", "trimmed_mean", "multikrum"]
+ORDER = ["proposed_cw", "proposed", "v5", "fedavg", "fltrust", "trimmed_mean", "multikrum"]
+LEAD = {"proposed", "proposed_cw"}             # drawn in colour, the rest in grey
 ATTACKS = [("sign_flip", "Sign flip"), ("label_flip", "Label flip"), ("alie", "ALIE"),
            ("minmax", "Min-Max")]
 INK, MUTE, GRID = "#191919", "#666666", "#e6e6e6"
@@ -83,13 +85,13 @@ def fig_bars(s, task, out, name, title):
                 continue
             y = len(order) - 1 - i
             st = STYLE[m]
-            col = st["color"] if m == "proposed" else "#c9c9c9"
+            col = st["color"] if m in LEAD else "#c9c9c9"
             ax.barh(y, r.f1, height=0.62, color=col, edgecolor="white", linewidth=2)
             if r.n >= 3 and not np.isnan(r.sd):
                 ax.errorbar(r.f1, y, xerr=r.sd, color=INK, lw=1, capsize=2.5)
             ax.text(0.025, y, f"{r.f1:.2f}", va="center", ha="left", fontsize=9,
-                    color="white" if m == "proposed" else INK,
-                    fontweight="bold" if m == "proposed" else "normal")
+                    color="white" if m in LEAD else INK,
+                    fontweight="bold" if m in LEAD else "normal")
             ys.append(y)
             vals.append(m)
         if cen is not None:
@@ -122,8 +124,8 @@ def fig_clean_vs_worst(s, task, out):
     rows.sort(key=lambda r: r[2])
     fig, ax = plt.subplots(figsize=(7.2, 3.4))
     for y, (m, c, w, where) in enumerate(rows):
-        col = STYLE[m]["color"] if m == "proposed" else "#9c9c9c"
-        ax.plot([w, c], [y, y], color=col, lw=2.4 if m == "proposed" else 1.6)
+        col = STYLE[m]["color"] if m in LEAD else "#9c9c9c"
+        ax.plot([w, c], [y, y], color=col, lw=2.4 if m in LEAD else 1.6)
         ax.scatter([c], [y], s=60, facecolor="white", edgecolor=col, linewidth=2, zorder=3)
         ax.scatter([w], [y], s=60, color=col, edgecolor="white", linewidth=1.5, zorder=3)
         ax.text(w - 0.015, y, f"{w:.2f}", ha="right", va="center", fontsize=9)
@@ -154,15 +156,16 @@ def fig_fraction(s, task, out):
             st = STYLE[m]
             ax.plot(x, y, color=st["color"], ls=st["ls"], lw=st["lw"], marker=st["marker"],
                     ms=6, markeredgecolor="white", markeredgewidth=1.2,
-                    zorder=3 if m == "proposed" else 2)
+                    zorder=3 if m in LEAD else 2)
         ax.set_title(title)
         ax.set_xticks([0, 0.2, 0.4])
         ax.set_xticklabels(["0 %", "20 %", "40 %"])
         ax.set_xlabel("malicious clients")
         ax.set_ylim(0, 0.8)
     axes[0].set_ylabel("macro-F1")
+    present = [m for m in ORDER if ((s.task == task) & (s.method == m)).any()]
     handles = [plt.Line2D([], [], color=STYLE[m]["color"], ls=STYLE[m]["ls"], lw=STYLE[m]["lw"],
-                          marker=STYLE[m]["marker"], label=STYLE[m]["label"]) for m in ORDER]
+                          marker=STYLE[m]["marker"], label=STYLE[m]["label"]) for m in present]
     fig.legend(handles=handles, ncol=len(handles), loc="upper center", bbox_to_anchor=(0.5, 0.0),
                fontsize=9.5)
     fig.suptitle("As attackers increase, RTA stays flat while FedAvg and the distance-based "
@@ -188,7 +191,7 @@ def fig_rounds(df, task, out):
             st = STYLE[m]
             ax.plot(h["round"], h["macro_f1"], color=st["color"], ls=st["ls"], lw=st["lw"],
                     marker=st["marker"], ms=4, markeredgecolor="white",
-                    zorder=3 if m == "proposed" else 2)
+                    zorder=3 if m in LEAD else 2)
             ends.append([h["macro_f1"].iloc[-1], st["label"], st["color"]])
         ends.sort()
         for k in range(1, len(ends)):                 # keep end labels 0.045 apart

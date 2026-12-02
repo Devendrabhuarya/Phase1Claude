@@ -9,7 +9,7 @@ paths:
   data_dir: /content/drive/MyDrive/CICIoT2023
   file_pattern: "Merged*.csv"
   cache_dir: /content/drive/MyDrive/fl-ids-results/cache     # class-capped sample (.npz)
-  results_dir: /content/drive/MyDrive/fl-ids-results/v2.1   # v2.1 = full metric set
+  results_dir: /content/drive/MyDrive/fl-ids-results/v3     # v3 = v2.1 runs + CW-RTA
 
 data:
   label_column: Label
@@ -79,7 +79,7 @@ aggregators:
   multikrum_f_fraction: 0.4    # f = 40 % of clients (largest attacker fraction studied)
   root_steps: match_clients    # g0 uses as many SGD steps as an average client
 
-proposed:                      # RTA, see src/aggregators.py
+proposed:                      # RTA and CW-RTA (proposed_cw), see src/aggregators.py
   reputation: true             # false = trust-weighted aggregation only (ablation)
   rep_beta: 0.8                # r <- beta r + (1-beta) s
   rep_init: 0.5
@@ -122,3 +122,8 @@ experiment:
     v5_20:  {task: multiclass, n_seeds: 1, methods: [v5], fractions: [0.2]}
     smoke:  {task: multiclass, n_seeds: 1, rounds: 3, methods: [fedavg, fltrust, proposed],
              attacks: [sign_flip, label_flip], fractions: [0.4]}
+    # CW-RTA, same rounds (10) and seeds as the v2.1 runs it is compared with
+    cw_quick:  {task: multiclass, n_seeds: 1, rounds: 10, methods: [proposed_cw], fractions: [0.4]}
+    cw_main:   {task: multiclass, n_seeds: 3, rounds: 10, methods: [proposed_cw], fractions: [0.4]}
+    cw_main20: {task: multiclass, n_seeds: 1, rounds: 10, methods: [proposed_cw], fractions: [0.2]}
+    cw_binary: {task: binary, n_seeds: 1, rounds: 10, methods: [proposed_cw], fractions: [0.4]}

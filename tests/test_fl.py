@@ -80,6 +80,41 @@ def test_proposed_keeps_honest_weight_and_quarantines(cfg):
     assert build_aggregator("proposed_norep", cfg, 10).use_rep is False
 
 
+def test_cw_rta_class_rows_and_flipped_class(cfg, setup):
+    """Output-row indices match the model layout; a client whose output rows point against
+    the root (label flipping) gets zero trust although its body update looks honest."""
+    from src.aggregators import ClassWiseRTA
+    from src.model import build_model, get_weights
+    data, _ = setup
+    model = build_model(data.n_features, data.n_classes, cfg)
+    w = get_weights(model)
+    last_w, last_b = list(model.parameters())[-2:]
+    n_last = last_w.numel() + last_b.numel()
+    ctx = {"final_layer": slice(len(w) - n_last, len(w))}
+    agg = ClassWiseRTA(cfg, 10)
+    rows = agg.class_rows(ctx, len(w))
+    assert rows.shape == (data.n_classes, last_w.shape[1] + 1)
+    for c in range(data.n_classes):
+        assert torch.equal(w[rows[c, :-1]], last_w[c].detach())
+        assert w[rows[c, -1]] == last_b[c].detach()
+    g = torch.Generator().manual_seed(0)
+    g0 = torch.randn(len(w), generator=g)
+    U = g0 + 0.3 * torch.randn(10, len(w), generator=g)            # 10 honest-looking clients
+    U[9, rows.flatten()] = -g0[rows.flatten()]                      # client 9: rows flipped
+    out, info = agg.aggregate(U, list(range(10)), {**ctx, "round": 1,
+                              "n_samples": torch.ones(10), "root_update": lambda: g0})
+    assert max(info["class_trust"][9]) == 0 and min(info["class_trust"][0]) > 0.5
+    assert torch.cosine_similarity(out[rows.flatten()], g0[rows.flatten()], dim=0) > 0.9
+    assert build_aggregator("proposed_cw", cfg, 10).use_rep is True
+
+
+def test_cw_rta_end_to_end(cfg, setup):
+    data, part = setup
+    s = run_federated(data, part, cfg, "proposed_cw", "sign_flip", 0.4, rounds=12)["summary"]
+    fed = run_federated(data, part, cfg, "fedavg", "sign_flip", 0.4, rounds=12)["summary"]
+    assert s["macro_f1"] > fed["macro_f1"] + 0.3 and s["attackers_excluded"] >= 0.5
+
+
 def test_repeat_offenders_stay_out_longer(cfg):
     agg = Proposed(cfg, 4)
     agg.offences[3], agg.rep[3] = 1, 0.0
