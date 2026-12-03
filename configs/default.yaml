@@ -131,3 +131,5 @@ experiment:
     # run with --results-dir .../fl-ids-results/fast so it does not reuse old runs
     fast_all:  {task: multiclass, n_seeds: 1, rounds: 10, fractions: [0.4],
                 methods: [fedavg, trimmed_mean, multikrum, fltrust, v5, proposed, proposed_cw]}
+    fast_binary: {task: binary, n_seeds: 1, rounds: 10, fractions: [0.4],
+                  methods: [fedavg, trimmed_mean, multikrum, fltrust, v5, proposed, proposed_cw]}
