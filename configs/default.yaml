@@ -127,3 +127,7 @@ experiment:
     cw_main:   {task: multiclass, n_seeds: 3, rounds: 10, methods: [proposed_cw], fractions: [0.4]}
     cw_main20: {task: multiclass, n_seeds: 1, rounds: 10, methods: [proposed_cw], fractions: [0.2]}
     cw_binary: {task: binary, n_seeds: 1, rounds: 10, methods: [proposed_cw], fractions: [0.4]}
+    # every method from scratch, short: 1 seed, 10 rounds, 4 attacks @ 40 % (36 runs);
+    # run with --results-dir .../fl-ids-results/fast so it does not reuse old runs
+    fast_all:  {task: multiclass, n_seeds: 1, rounds: 10, fractions: [0.4],
+                methods: [fedavg, trimmed_mean, multikrum, fltrust, v5, proposed, proposed_cw]}
