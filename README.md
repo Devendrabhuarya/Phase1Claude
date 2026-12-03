@@ -65,6 +65,8 @@ reaches only ~0.82 accuracy / 0.73 macro-F1 on the 8-class task. DDoS vs DoS and
 the slow attacks (Recon, Web, BruteForce) vs Benign overlap in the CICIoT2023
 features.
 
+See [ARCHITECTURE.md](ARCHITECTURE.md) for diagrams of the pipeline, the FL round and every method.
+
 ## Repository layout
 
 ```
