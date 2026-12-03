@@ -54,7 +54,7 @@ import math
 import torch
 
 METHODS = ("fedavg", "trimmed_mean", "multikrum", "fltrust", "proposed", "proposed_norep",
-           "proposed_cw", "v5")
+           "proposed_cw", "v5", "proposed_bc")
 
 
 class Aggregator:
@@ -241,6 +241,9 @@ def build_aggregator(name: str, cfg: dict, n_clients: int) -> Aggregator:
         return Proposed(cfg, n_clients, reputation=False)
     if name == "proposed_cw":
         return ClassWiseRTA(cfg, n_clients)
+    if name == "proposed_bc":
+        from src.chain import ChainRTA             # RTA + on-chain reputation and audit log
+        return ChainRTA(cfg, n_clients)
     if name == "v5":
         from src.v5 import V5                      # earlier method, kept separate from RTA
         return V5(cfg, n_clients)

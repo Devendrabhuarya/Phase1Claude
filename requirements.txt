@@ -8,3 +8,8 @@ scipy==1.17.1
 matplotlib==3.10.8
 pyyaml==6.0.3
 pytest==9.1.1
+# blockchain layer (proposed_bc, experiments/chain_bench.py); install with --pre, see README
+web3==8.0.0
+eth-tester==0.14.0b1
+py-evm==0.12.1b1
+# py-solc-x==2.1.0          # only to re-compile contracts/FLAudit.sol

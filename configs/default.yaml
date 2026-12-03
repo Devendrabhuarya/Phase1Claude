@@ -9,7 +9,7 @@ paths:
   data_dir: /content/drive/MyDrive/CICIoT2023
   file_pattern: "Merged*.csv"
   cache_dir: /content/drive/MyDrive/fl-ids-results/cache     # class-capped sample (.npz)
-  results_dir: /content/drive/MyDrive/fl-ids-results/v3     # v3 = v2.1 runs + CW-RTA
+  results_dir: /content/drive/MyDrive/fl-ids-results/v4     # v4 = blockchain branch (v3 untouched)
 
 data:
   label_column: Label
@@ -133,3 +133,8 @@ experiment:
                 methods: [fedavg, trimmed_mean, multikrum, fltrust, v5, proposed, proposed_cw]}
     fast_binary: {task: binary, n_seeds: 1, rounds: 10, fractions: [0.4],
                   methods: [fedavg, trimmed_mean, multikrum, fltrust, v5, proposed, proposed_cw]}
+    # RTA vs RTA + blockchain (proposed_bc): accuracy must be identical, measures overhead
+    bc_fast:   {task: multiclass, n_seeds: 1, rounds: 10, fractions: [0.4],
+                methods: [proposed, proposed_bc]}
+    bc_binary: {task: binary, n_seeds: 1, rounds: 10, fractions: [0.4],
+                methods: [proposed, proposed_bc]}

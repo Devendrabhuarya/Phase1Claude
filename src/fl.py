@@ -81,6 +81,9 @@ def run_federated(data: Data, part: Partition, cfg: dict, method: str, attack: s
             info = {"selected": []}
         row = {"round": rnd, "n_active": len(active), "time_clients_s": t_clients,
                "time_server_s": time.perf_counter() - t1}
+        if hasattr(agg, "commit"):                 # blockchain record (proposed_bc), timed apart
+            agg.commit(rnd, w)
+            row.update(agg.round_stats)
         # probability metrics (AUC, log loss, ...) only where the headline mean is taken
         row.update(evaluate(model, w, data, cfg, full=rnd > rounds - cfg["fl"]["final_window"]))
         if mal:
