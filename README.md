@@ -48,6 +48,43 @@ Per round, for the updates of the clients that are not in quarantine:
    KDD 2022) of judging clients over many rounds. Once attackers are out, RTA
    behaves like FedAvg over the honest clients.
 
+## Blockchain layer (branch `v4-blockchain`): `proposed_bc`
+
+RTA gives robustness; the blockchain layer gives **verifiability and accountability**.
+It does not change what is learned: `proposed_bc` reaches exactly the same model as
+`proposed` (tested).
+
+* **Option 1 – audit record.** Every round the server writes to the `FLAudit` smart
+  contract (`contracts/FLAudit.sol`): the Merkle root of the SHA-256 hashes of all client
+  updates (ascending client id) and the SHA-256 of the new global model. Updates and
+  weights stay off-chain. Anyone holding the data can re-hash it and compare; a client
+  can prove its update was aggregated with a Merkle proof (log₂ n hashes).
+* **Option 2 – reputation on-chain.** RTA step 4 (reputation EMA, quarantine
+  10·2^(k−1) rounds, release at 0.5, ≤ 45 % quarantined) runs inside the contract. The
+  server only submits the round's trust scores; it cannot edit a reputation, let a
+  quarantined client back in, count a client twice, submit a score > 1, rewrite a past
+  round or skip one — the contract reverts all of these.
+* **Chain.** In-process Ethereum (web3.py `EthereumTesterProvider` on py-evm): real EVM
+  execution and exact gas, no network, no Ether, runs on Colab CPU. Reputation is fixed
+  point (10⁻⁶ steps); a float copy of step 4 runs alongside and the share of rounds with
+  identical quarantine decisions is reported.
+* **Measurements** (`experiments/chain_bench.py`, written to `<results_dir>/chain/`):
+  gas / time / calldata per round for 10–200 clients, hashing cost for the real model
+  size, fixed-point vs float agreement, 16 tamper and misuse tests, and RTA vs RTA +
+  blockchain on real data (grids `bc_fast`, `bc_binary`).
+* **Limits.** A single local node measures execution cost, not consensus latency; a
+  deployment would use a permissioned chain (e.g. Hyperledger Besu / Fabric) run by
+  several organisations, where the same contract logic applies.
+
+```bash
+pip install --pre web3==8.0.0 eth-tester==0.14.0b1 py-evm==0.12.1b1 pycryptodome
+python experiments/chain_bench.py                        # benchmark + tamper tests (~10 min)
+python experiments/run.py --grid bc_fast bc_binary       # RTA vs RTA + blockchain
+python experiments/chain_bench.py --fl-only --runs <results_dir>/runs
+```
+
+Colab: `notebooks/colab_blockchain.ipynb`. Results: `MyDrive/fl-ids-results/v4/`.
+
 ## Design decisions (and why)
 
 | Decision | Reason |
@@ -77,6 +114,8 @@ src/model.py           MLP, local training, metrics
 src/attacks.py         sign flip, label flip, ALIE, Min-Max; malicious-client selection
 src/aggregators.py     FedAvg, Trimmed Mean, Multi-Krum, FLTrust, RTA
 src/fl.py              FL simulation + centralized upper bound
+src/chain.py           blockchain layer: FLAudit client, proposed_bc (RTA + on-chain reputation)
+contracts/             FLAudit.sol smart contract + compiled FLAudit.json
 src/report.py          mean ± CI tables, markdown report, plots
 experiments/run.py     one CLI for all grids (resumable)
 notebooks/colab.ipynb  Colab workflow

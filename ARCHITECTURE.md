@@ -82,6 +82,7 @@ sequenceDiagram
 | V5 (earlier proposal) | ABAC + cohorts + Multi-Krum + FLTrust + reputation + ledger | yes | yes |
 | **RTA (proposed)** | relative, saturating root trust + reputation quarantine | yes | yes |
 | CW-RTA (variant) | RTA with per-class trust on the output layer | yes | yes |
+| RTA + blockchain | RTA; reputation and quarantine in a smart contract, audit record per round | yes | yes (on-chain) |
 
 ---
 
@@ -135,6 +136,32 @@ flowchart LR
     MK --> X["Drop cohorts with cos(·, g₀) ≤ 0<br/>trust weights, cap 50 %"]
     X --> RP["Reputation + quarantine<br/>(5 rounds, grace 3)"]
     RP --> LED[("Hash-chain ledger<br/>SHA-256 + Merkle root")]
+```
+
+### RTA + blockchain (`proposed_bc`, `src/chain.py` + `contracts/FLAudit.sol`)
+
+```mermaid
+flowchart TD
+    subgraph OFF["Off-chain (server + clients)"]
+        U["Client updates"] --> H["SHA-256 per update"]
+        H --> MR["Merkle root"]
+        U --> RTA["RTA steps 1-3<br/>clip, root trust, relative weights"]
+        RTA --> GM["New global model"]
+        GM --> MH["SHA-256 of model"]
+        RTA --> SC["Trust scores"]
+    end
+    subgraph ON["On-chain: FLAudit smart contract"]
+        B["beginRound(r)<br/>release finished quarantines"] --> EX["excludedMask()<br/>who may train"]
+        C["commitRound(r, ids, scores,<br/>updatesRoot, modelHash)"] --> CHK{"valid?<br/>server only, round open,<br/>ids ascending, not quarantined,<br/>score ≤ 1"}
+        CHK -- no --> REV["revert"]
+        CHK -- yes --> REP["Reputation EMA +<br/>escalating quarantine<br/>(RTA step 4)"]
+        CHK -- yes --> REC[("Round record<br/>updatesRoot, modelHash")]
+    end
+    EX --> U
+    SC --> C
+    MR --> C
+    MH --> C
+    REC -. "re-hash + compare<br/>Merkle proof per client" .-> V["Auditor / client"]
 ```
 
 ---

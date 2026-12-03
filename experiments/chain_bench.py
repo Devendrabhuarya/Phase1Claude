@@ -248,6 +248,7 @@ def main(argv=None):
     ap.add_argument("--sizes", type=int, nargs="+", default=[10, 20, 50, 100, 200])
     ap.add_argument("--rounds", type=int, default=20)
     ap.add_argument("--quick", action="store_true", help="small sizes (tests)")
+    ap.add_argument("--fl-only", action="store_true", help="only part 5 (needs --runs)")
     args = ap.parse_args(argv)
     cfg = load_config()
     out = Path(args.out or Path(cfg["paths"]["results_dir"]) / "chain")
@@ -255,17 +256,27 @@ def main(argv=None):
     sizes = [10, 20] if args.quick else args.sizes
     rounds = 5 if args.quick else args.rounds
 
-    print("1. scaling", flush=True)
-    sc = scaling(cfg, sizes, rounds)
-    print("2. hashing", flush=True)
-    hs = hashing(cfg, sizes=sizes, reps=3 if args.quick else 20)
-    print("3. fixed point vs float", flush=True)
-    ag = agreement(cfg, rounds=20 if args.quick else 60, trials=2 if args.quick else 10)
-    print("4. tamper tests", flush=True)
-    tp = tamper(cfg)
-    fl = fl_compare(Path(args.runs)) if args.runs else pd.DataFrame()
-
-    tables = {"scaling": sc, "hashing": hs, "agreement": ag, "tamper": tp, "fl_overhead": fl}
+    tables = {}
+    if not args.fl_only:
+        print("1. scaling", flush=True)
+        tables["scaling"] = scaling(cfg, sizes, rounds)
+        print("2. hashing", flush=True)
+        tables["hashing"] = hashing(cfg, sizes=sizes, reps=3 if args.quick else 20)
+        print("3. fixed point vs float", flush=True)
+        tables["agreement"] = agreement(cfg, rounds=20 if args.quick else 60,
+                                        trials=2 if args.quick else 10)
+        print("4. tamper tests", flush=True)
+        tables["tamper"] = tamper(cfg)
+        print(tables["tamper"][["test", "result"]].to_string(index=False))
+    else:                                            # keep the tables of an earlier full run
+        for name in ("scaling", "hashing", "agreement", "tamper"):
+            f = out / f"chain_{name}.csv"
+            if f.is_file():
+                tables[name] = pd.read_csv(f)
+    if args.runs:
+        tables["fl_overhead"] = fl_compare(Path(args.runs))
+        if not tables["fl_overhead"].empty:
+            print(tables["fl_overhead"].round(4).to_string(index=False))
     lines = ["# Blockchain layer: measurements", "",
              "In-process Ethereum chain (py-evm, web3.py `EthereumTesterProvider`): exact EVM gas,",
              "wall time of a local single-node chain (no network / consensus delay).", ""]
@@ -275,7 +286,6 @@ def main(argv=None):
         t.to_csv(out / f"chain_{name}.csv", index=False)
         lines += [f"## {name}", "", to_markdown(t.round(4).set_index(t.columns[0])), ""]
     (out / "chain_report.md").write_text("\n".join(lines), encoding="utf-8")
-    print(tp[["test", "result"]].to_string(index=False))
     print(f"report: {out / 'chain_report.md'}")
     return tables
 
