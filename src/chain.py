@@ -24,6 +24,17 @@ therefore exact, while wall time is that of a local single-node chain (no consen
 delay). Reputation is fixed point (1e-6 steps); a float copy of RTA step 4 runs
 alongside as a reference and the share of rounds with identical quarantine
 decisions is reported (``bc_decision_agreement``).
+
+Any method can be run with the chain by adding ``_bc`` to its name
+(``build_aggregator``):
+
+* reputation methods (``proposed_bc``, ``proposed_cw_bc``): level 2, the contract runs
+  reputation + quarantine (``ChainRep`` mixin over the method's own class);
+* every other method (``fedavg_bc``, ``trimmed_mean_bc``, ``multikrum_bc``,
+  ``fltrust_bc``, ``v5_bc``): level 1, ``ChainLog`` wraps the method unchanged; the
+  contract runs in log-only mode (``useRep = false``) and stores the round record plus a
+  per-client score as transaction data: FLTrust trust score, V5 reputation, Multi-Krum
+  1 = selected / 0 = dropped, FedAvg / Trimmed Mean 1 for every client.
 """
 
 from __future__ import annotations
@@ -87,7 +98,7 @@ def verify_proof(leaf: str, proof: list, root: str) -> bool:
 class FLChain:
     """FLAudit deployed on an in-process Ethereum chain; the server is account 0."""
 
-    def __init__(self, n_clients: int, p: dict):
+    def __init__(self, n_clients: int, p: dict, use_rep: bool = True):
         from web3 import EthereumTesterProvider, Web3
 
         self.w3 = Web3(EthereumTesterProvider())
@@ -98,7 +109,7 @@ class FLChain:
         t0 = time.perf_counter()
         tx = factory.constructor(n_clients, to_fixed(p["rep_init"]), to_fixed(p["rep_beta"]),
                                  to_fixed(p["rep_threshold"]), to_fixed(p["release_value"]),
-                                 int(p["quarantine_rounds"]), self.max_q).transact({"from": self.server})
+                                 int(p["quarantine_rounds"]), self.max_q, bool(use_rep)).transact({"from": self.server})
         rc = self.w3.eth.wait_for_transaction_receipt(tx)
         self.deploy_gas, self.deploy_s = rc.gasUsed, time.perf_counter() - t0
         self.c = self.w3.eth.contract(address=rc.contractAddress, abi=art["abi"])
@@ -136,39 +147,31 @@ class FLChain:
         return [r / SCALE for r in self.c.functions.reputations().call()]
 
 
-class ChainRTA(Proposed):
-    """RTA with on-chain reputation / quarantine and an on-chain audit record per round."""
+class _ChainBase:
+    """Shared state and the per-round commit / verify / summary of both chain levels."""
 
-    def __init__(self, cfg: dict, n_clients: int):
-        super().__init__(cfg, n_clients)
-        self.chain = FLChain(n_clients, cfg["proposed"])
-        self.ref = Proposed(cfg, n_clients)          # float reference for step 4 only
+    def _init_chain(self, n_clients: int, p: dict, use_rep: bool):
+        self.chain = FLChain(n_clients, p, use_rep=use_rep)
         self.offchain = {}                           # round -> {"ids", "leaves", "model"}
         self.agree, self.chain_s, self.hash_s = [], [], []
         self._pending = None
         self.round_stats = {}
 
-    def excluded(self, rnd: int) -> set:
+    def _begin(self, rnd: int) -> set:
         t0 = time.perf_counter()
         ex = self.chain.begin(rnd)
         self._t_begin = time.perf_counter() - t0
-        self._ref_ex = self.ref.excluded(rnd)
         self._pending = {"round": rnd, "ids": [], "scores": [], "leaves": []}
         return ex
 
-    def aggregate(self, updates, ids, ctx):
+    def _hash_updates(self, updates, ids):
         t0 = time.perf_counter()
         leaves = [tensor_hash(u) for u in updates]   # updates exactly as received
         self.hash_s.append(time.perf_counter() - t0)
         self._pending.update(ids=list(ids), leaves=leaves)
-        return super().aggregate(updates, ids, ctx)
 
-    def _reputation(self, agg, ids, scores, ctx, info):
-        """Step 4 is done by the contract in ``commit``; here only the float reference."""
-        self._pending["scores"] = list(scores)
-        self.ref._reputation(agg, ids, scores, ctx, {})
-        info.update(scores=dict(zip(ids, scores)))
-        return agg, info
+    def _agrees(self) -> bool:
+        return True
 
     def commit(self, rnd: int, w: torch.Tensor) -> None:
         """Called by the FL loop after the global model is updated."""
@@ -180,8 +183,7 @@ class ChainRTA(Proposed):
         newly_q = self.chain.commit(rnd, p["ids"], p["scores"], root, model_hash)
         t_commit = time.perf_counter() - t1
         self.offchain[rnd] = {"ids": p["ids"], "leaves": p["leaves"], "model": model_hash}
-        ref_q = {c for c, until in self.ref.q_until.items()}
-        self.agree.append(set(self.chain.excluded()) == ref_q)
+        self.agree.append(self._agrees())
         gas = sum(g for r, _, g, _, _ in self.chain.txs if r == rnd)
         total = self._t_begin + (t1 - t0) + t_commit
         self.chain_s.append(total)
@@ -213,3 +215,77 @@ class ChainRTA(Proposed):
                     [sum(b for r2, _, _, _, b in txs if r2 == r) for r in self.offchain])),
                 "bc_onchain_quarantines": int(sum(1 for _ in self.chain.c.events.Quarantined()
                                                   .get_logs(from_block=0)))}
+
+
+class ChainRep(_ChainBase):
+    """Level 2 mixin for reputation methods (RTA, CW-RTA): the contract runs step 4."""
+
+    def __init__(self, cfg: dict, n_clients: int):
+        super().__init__(cfg, n_clients)
+        self._init_chain(n_clients, cfg["proposed"], use_rep=True)
+        self.ref = Proposed(cfg, n_clients)          # float reference for step 4 only
+
+    def excluded(self, rnd: int) -> set:
+        ex = self._begin(rnd)
+        self.ref.excluded(rnd)
+        return ex
+
+    def aggregate(self, updates, ids, ctx):
+        self._hash_updates(updates, ids)
+        return super().aggregate(updates, ids, ctx)
+
+    def _reputation(self, agg, ids, scores, ctx, info):
+        """Step 4 is done by the contract in ``commit``; here only the float reference."""
+        self._pending["scores"] = list(scores)
+        self.ref._reputation(agg, ids, scores, ctx, {})
+        info.update(scores=dict(zip(ids, scores)))
+        return agg, info
+
+    def _agrees(self) -> bool:
+        return set(self.chain.excluded()) == set(self.ref.q_until)
+
+
+class ChainRTA(ChainRep, Proposed):
+    """RTA with on-chain reputation / quarantine and an on-chain audit record per round."""
+
+
+def chain_rep(base: type) -> type:
+    """Level 2 version of a reputation method class (subclass of ``Proposed``)."""
+    if base is Proposed:
+        return ChainRTA
+    return type(f"Chain{base.__name__}", (ChainRep, base), {})
+
+
+class ChainLog(_ChainBase):
+    """Level 1: any aggregator unchanged + on-chain audit record (contract in log-only mode)."""
+
+    def __init__(self, inner, cfg: dict, n_clients: int):
+        self.inner = inner
+        self.needs_root = getattr(inner, "needs_root", False)
+        self._init_chain(n_clients, cfg["proposed"], use_rep=False)
+
+    def excluded(self, rnd: int) -> set:
+        self._begin(rnd)                             # log-only: the contract never excludes
+        return self.inner.excluded(rnd)
+
+    def aggregate(self, updates, ids, ctx):
+        self._hash_updates(updates, ids)
+        agg, info = self.inner.aggregate(updates, ids, ctx)
+        self._pending["scores"] = self._scores(ids, info)
+        return agg, info
+
+    def _scores(self, ids, info) -> list:
+        if isinstance(info.get("scores"), dict):              # FLTrust trust score
+            return [min(1.0, max(0.0, info["scores"].get(c, 0.0))) for c in ids]
+        if isinstance(getattr(self.inner, "rep", None), dict):  # V5 reputation
+            return [min(1.0, max(0.0, self.inner.rep[c])) for c in ids]
+        sel = info.get("selected")
+        if sel is not None:                                    # Multi-Krum, FedAvg
+            sel = set(sel)
+            return [1.0 if c in sel else 0.0 for c in ids]
+        return [1.0] * len(ids)                                # Trimmed Mean
+
+    def summary(self) -> dict:
+        out = self.inner.summary() if hasattr(self.inner, "summary") else {}
+        out.update(super().summary())
+        return out

@@ -60,3 +60,18 @@ def test_proposed_bc_equals_rta(cfg):
     assert b["attackers_excluded"] == a["attackers_excluded"]
     assert b["bc_verified"] and b["bc_decision_agreement"] == 1.0
     assert b["bc_gas_per_round"] > 0
+
+
+@pytest.mark.parametrize("method", ["fedavg", "trimmed_mean", "multikrum", "fltrust", "v5",
+                                    "proposed_cw"])
+def test_every_method_with_chain_equals_without(cfg, method):
+    """Adding _bc never changes the model; the on-chain record verifies; log-only methods
+    are never excluded by the contract."""
+    data = prepare_data(cfg, synthetic=True, verbose=False)
+    part = partition(data.yf_pool, data.fine_class_names, cfg, 42)
+    a = run_federated(data, part, cfg, method, "sign_flip", 0.4, rounds=4)["summary"]
+    b = run_federated(data, part, cfg, f"{method}_bc", "sign_flip", 0.4, rounds=4)["summary"]
+    assert b["macro_f1"] == a["macro_f1"] and b["accuracy"] == a["accuracy"]
+    assert b["bc_verified"] and b["bc_decision_agreement"] == 1.0
+    if method != "proposed_cw":
+        assert b["bc_onchain_quarantines"] == 0

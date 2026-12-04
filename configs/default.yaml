@@ -138,3 +138,12 @@ experiment:
                 methods: [proposed, proposed_bc]}
     bc_binary: {task: binary, n_seeds: 1, rounds: 10, fractions: [0.4],
                 methods: [proposed, proposed_bc]}
+    # every method + blockchain layer (<method>_bc): same accuracy as without, measures the
+    # chain overhead per method. Level 2 (on-chain reputation): proposed_bc, proposed_cw_bc;
+    # level 1 (audit log only): the rest. Run with --results-dir .../fl-ids-results/bc_all
+    bc_all:        {task: multiclass, n_seeds: 1, rounds: 10, fractions: [0.4],
+                    methods: [fedavg_bc, trimmed_mean_bc, multikrum_bc, fltrust_bc, v5_bc,
+                              proposed_bc, proposed_cw_bc]}
+    bc_all_binary: {task: binary, n_seeds: 1, rounds: 10, fractions: [0.4],
+                    methods: [fedavg_bc, trimmed_mean_bc, multikrum_bc, fltrust_bc, v5_bc,
+                              proposed_bc, proposed_cw_bc]}

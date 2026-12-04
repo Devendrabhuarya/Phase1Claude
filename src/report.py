@@ -18,7 +18,8 @@ METRICS = ["accuracy", "balanced_accuracy", "precision_macro", "recall_macro", "
 TABLES = ["macro_f1", "accuracy", "precision_macro", "recall_macro", "roc_auc", "mcc",
           "false_alarm_rate", "rmse_prob"]
 ORDER = ["centralized", "fedavg", "trimmed_mean", "multikrum", "fltrust", "v5", "proposed_norep",
-         "proposed", "proposed_cw", "proposed_bc"]
+         "proposed", "proposed_cw", "proposed_bc", "fedavg_bc", "trimmed_mean_bc",
+         "multikrum_bc", "fltrust_bc", "v5_bc", "proposed_cw_bc"]
 
 
 def collect(runs_dir: Path) -> pd.DataFrame:

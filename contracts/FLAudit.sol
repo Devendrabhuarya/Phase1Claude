@@ -7,6 +7,8 @@ pragma solidity ^0.8.24;
 ///         escalating quarantine) runs here, so the server cannot change a client's
 ///         reputation or quarantine on its own. Model weights never go on-chain.
 ///         Fixed point: every score / reputation is an integer in [0, SCALE].
+///         useRep = false (log-only mode): any aggregation method; the round record and the
+///         submitted per-client scores are kept, but no reputation / quarantine is applied.
 contract FLAudit {
     uint256 public constant SCALE = 1e6;
 
@@ -17,6 +19,7 @@ contract FLAudit {
     uint256 public immutable releaseValue;  // reputation after release (scaled)
     uint256 public immutable qRounds;       // k-th quarantine lasts qRounds * 2^(k-1)
     uint256 public immutable maxQ;          // at most maxQ clients quarantined at once
+    bool public immutable useRep;           // false = audit log only (no reputation rule)
 
     uint256[] public rep;
     uint256[] public qUntil;                // 0 = active, else last quarantined round
@@ -44,7 +47,7 @@ contract FLAudit {
     }
 
     constructor(uint256 n, uint256 repInit, uint256 beta_, uint256 tau_, uint256 release_,
-                uint256 qRounds_, uint256 maxQ_) {
+                uint256 qRounds_, uint256 maxQ_, bool useRep_) {
         require(beta_ <= SCALE && tau_ <= SCALE && release_ <= SCALE && repInit <= SCALE, "scale");
         server = msg.sender;
         nClients = n;
@@ -53,6 +56,7 @@ contract FLAudit {
         releaseValue = release_;
         qRounds = qRounds_;
         maxQ = maxQ_;
+        useRep = useRep_;
         for (uint256 i = 0; i < n; i++) {
             rep.push(repInit);
             qUntil.push(0);
@@ -102,6 +106,7 @@ contract FLAudit {
             require(k == 0 || id > ids[k - 1], "ids not ascending");
             require(qUntil[id] == 0, "client quarantined");
             require(scores[k] <= SCALE, "score > 1");
+            if (!useRep) continue;
             rep[id] = (beta * rep[id] + (SCALE - beta) * scores[k]) / SCALE;
             if (rep[id] < tau) below[nb++] = id;
         }
